@@ -533,7 +533,10 @@ func doParseSlice(ref reflect.Value, processField processFieldFn, opts Options) 
 		}
 		gaps := newElements - populatedNew
 		if gaps > maxSliceGaps {
-			return fmt.Errorf("excessive sparse slice gap allocation of %d elements exceeds limit %d", gaps, maxSliceGaps)
+			return fmt.Errorf(
+				"excessive sparse slice gap allocation of %d elements exceeds limit %d",
+				gaps, maxSliceGaps,
+			)
 		}
 		capacity = maxIndex + 1
 	}
