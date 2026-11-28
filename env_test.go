@@ -1740,6 +1740,32 @@ func TestUseFieldNameTrailingCapital(t *testing.T) {
 	isEqual(t, "set", cfg.MyA)
 }
 
+func TestUseFieldNameLegacyTrailingCapital(t *testing.T) {
+	type Config struct {
+		MyA string
+	}
+	var legacy Config
+	isNoErr(t, ParseWithOptions(&legacy, Options{
+		UseFieldNameByDefault: true,
+		Environment: map[string]string{
+			"MYA": "old",
+		},
+	}))
+	isEqual(t, "MYA", legacyEnvName("MyA"))
+	isEqual(t, "MY_A", toEnvName("MyA"))
+	isEqual(t, "old", legacy.MyA)
+
+	var both Config
+	isNoErr(t, ParseWithOptions(&both, Options{
+		UseFieldNameByDefault: true,
+		Environment: map[string]string{
+			"MYA":  "old",
+			"MY_A": "new",
+		},
+	}))
+	isEqual(t, "new", both.MyA)
+}
+
 func TestUseFieldNameUnicodeCapital(t *testing.T) {
 	type Config struct {
 		ƵB string

@@ -515,6 +515,14 @@ func setField(refField reflect.Value, refTypeField reflect.StructField, opts Opt
 const underscore rune = '_'
 
 func toEnvName(input string) string {
+	return buildEnvName(input, true)
+}
+
+func legacyEnvName(input string) string {
+	return buildEnvName(input, false)
+}
+
+func buildEnvName(input string, splitTrailingCapital bool) string {
 	var output []rune
 	for i, c := range input {
 		if c == underscore {
@@ -531,7 +539,7 @@ func toEnvName(input string) string {
 				if unicode.IsLower(peek) || prevLower {
 					output = append(output, underscore)
 				}
-			} else if prevLower {
+			} else if splitTrailingCapital && prevLower {
 				output = append(output, underscore)
 			}
 		}
@@ -544,6 +552,7 @@ func toEnvName(input string) string {
 type FieldParams struct {
 	OwnKey          string
 	Key             string
+	LegacyKey       string
 	DefaultValue    string
 	HasDefaultValue bool
 	Required        bool
@@ -557,8 +566,12 @@ type FieldParams struct {
 
 func parseFieldParams(field reflect.StructField, opts Options) (FieldParams, error) {
 	ownKey, tags := parseKeyForOption(field.Tag.Get(opts.TagName))
+	legacyKey := ""
 	if ownKey == "" && opts.UseFieldNameByDefault {
 		ownKey = toEnvName(field.Name)
+		if old := legacyEnvName(field.Name); old != ownKey {
+			legacyKey = opts.Prefix + old
+		}
 	}
 
 	defaultValue, hasDefaultValue := field.Tag.Lookup(opts.DefaultValueTagName)
@@ -566,6 +579,7 @@ func parseFieldParams(field reflect.StructField, opts Options) (FieldParams, err
 	result := FieldParams{
 		OwnKey:          ownKey,
 		Key:             opts.Prefix + ownKey,
+		LegacyKey:       legacyKey,
 		Required:        opts.RequiredIfNoDef,
 		DefaultValue:    defaultValue,
 		HasDefaultValue: hasDefaultValue,
@@ -607,6 +621,14 @@ func get(fieldParams FieldParams, opts Options) (val string, err error) {
 		fieldParams.HasDefaultValue,
 		opts.Environment,
 	)
+	// A trailing capital used to produce MYA. Keep reading that key when the
+	// corrected MY_A key is absent. If both are set, the corrected key wins.
+	if !exists && fieldParams.LegacyKey != "" {
+		legacy, legacyExists, _ := getOr(fieldParams.LegacyKey, "", false, opts.Environment)
+		if legacyExists {
+			val, exists, isDefault = legacy, true, false
+		}
+	}
 
 	if fieldParams.Expand {
 		val = os.Expand(val, opts.getRawEnv)
