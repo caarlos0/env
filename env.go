@@ -476,6 +476,14 @@ func doParseSlice(ref reflect.Value, processField processFieldFn, opts Options) 
 				}
 			}
 		}
+		if counter <= initialized {
+			for index := 0; index < initialized; index++ {
+				if err := doParse(initial.Index(index), processField, optionsWithSliceEnvPrefix(opts, index)); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
 
 		sliceType := ref.Type()
 		if reflect.Pointer == ref.Kind() {

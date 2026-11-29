@@ -47,3 +47,57 @@ func TestSlicePointerPreservesInitialValues(t *testing.T) {
 	isNoErr(t, err)
 	isEqual(t, []item{{Name: "updated", Port: 8080}, {Name: "second", Port: 9090}}, *cfg.Items)
 }
+
+func TestInitialSliceIdentityWithoutEnvironment(test *testing.T) {
+	type item struct {
+		Name string `env:"NAME"`
+	}
+	for _, metadata := range []bool{false, true} {
+		items := []item{{Name: "initial"}}
+		cfg := struct {
+			Items []item `envPrefix:"ITEMS_"`
+		}{Items: items}
+		opts := Options{Environment: map[string]string{}}
+		if metadata {
+			params, err := GetFieldParamsWithOptions(&cfg, opts)
+			isNoErr(test, err)
+			isEqual(test, "ITEMS_0_NAME", params[0].Key)
+		} else {
+			isNoErr(test, ParseWithOptions(&cfg, opts))
+		}
+		if &cfg.Items[0] != &items[0] {
+			test.Errorf("metadata=%t: initialized slice backing array changed", metadata)
+		}
+		items[0].Name = "updated"
+		if cfg.Items[0].Name != "updated" {
+			test.Errorf("metadata=%t: slice alias update was lost", metadata)
+		}
+	}
+}
+
+func TestInitialSlicePointerIdentityWithoutEnvironment(test *testing.T) {
+	type item struct {
+		Name string `env:"NAME"`
+	}
+	for _, metadata := range []bool{false, true} {
+		items := []item{{Name: "initial"}}
+		cfg := struct {
+			Items *[]item `envPrefix:"ITEMS_"`
+		}{Items: &items}
+		opts := Options{Environment: map[string]string{}}
+		if metadata {
+			params, err := GetFieldParamsWithOptions(&cfg, opts)
+			isNoErr(test, err)
+			isEqual(test, "ITEMS_0_NAME", params[0].Key)
+		} else {
+			isNoErr(test, ParseWithOptions(&cfg, opts))
+		}
+		if cfg.Items != &items {
+			test.Errorf("metadata=%t: initialized slice pointer changed", metadata)
+		}
+		items[0].Name = "updated"
+		if (*cfg.Items)[0].Name != "updated" {
+			test.Errorf("metadata=%t: slice pointer alias update was lost", metadata)
+		}
+	}
+}
