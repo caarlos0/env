@@ -1766,6 +1766,40 @@ func TestUseFieldNameLegacyTrailingCapital(t *testing.T) {
 	isEqual(t, "new", both.MyA)
 }
 
+func TestUseFieldNameLegacyUnset(t *testing.T) {
+	type Config struct {
+		MyA string `env:",unset"`
+	}
+	os.Unsetenv("MY_A")
+	t.Setenv("MYA", "secret")
+
+	var cfg Config
+	isNoErr(t, ParseWithOptions(&cfg, Options{UseFieldNameByDefault: true}))
+	isEqual(t, "secret", cfg.MyA)
+	_, exists := os.LookupEnv("MYA")
+	isEqual(t, false, exists)
+}
+
+func TestUseFieldNameLegacyBeforeDefault(t *testing.T) {
+	type Config struct {
+		MyA string `envDefault:"default"`
+		AЖa string `envDefault:"default"`
+	}
+	isEqual(t, "AЖA", legacyEnvName("AЖa"))
+	isEqual(t, "A_ЖA", toEnvName("AЖa"))
+
+	var cfg Config
+	isNoErr(t, ParseWithOptions(&cfg, Options{
+		UseFieldNameByDefault: true,
+		Environment: map[string]string{
+			"MYA": "old",
+			"AЖA": "old",
+		},
+	}))
+	isEqual(t, "old", cfg.MyA)
+	isEqual(t, "old", cfg.AЖa)
+}
+
 func TestUseFieldNameUnicodeCapital(t *testing.T) {
 	type Config struct {
 		ƵB string
