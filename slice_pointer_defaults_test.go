@@ -1,6 +1,9 @@
 package env
 
-import "testing"
+import (
+	"fmt"
+	"testing"
+)
 
 func TestInitialSliceEntriesWithoutEnvironment(t *testing.T) {
 	type server struct {
@@ -98,6 +101,42 @@ func TestInitialSlicePointerIdentityWithoutEnvironment(test *testing.T) {
 		items[0].Name = "updated"
 		if (*cfg.Items)[0].Name != "updated" {
 			test.Errorf("metadata=%t: slice pointer alias update was lost", metadata)
+		}
+	}
+}
+
+func TestSharedSliceBackingArraysWithEnvironment(t *testing.T) {
+	type item struct {
+		Name string `env:"NAME"`
+	}
+	for _, index := range []int{0, 1} {
+		for _, pointer := range []bool{false, true} {
+			t.Run(fmt.Sprintf("index=%d/pointer=%t", index, pointer), func(t *testing.T) {
+				items := []item{{Name: "first"}, {Name: "second"}}
+				environment := map[string]string{
+					fmt.Sprintf("A_%d_NAME", index): "a",
+					fmt.Sprintf("B_%d_NAME", index): "b",
+				}
+				var a, b []item
+				if pointer {
+					cfg := struct {
+						A *[]item `envPrefix:"A_"`
+						B *[]item `envPrefix:"B_"`
+					}{A: &items, B: &items}
+					isNoErr(t, ParseWithOptions(&cfg, Options{Environment: environment}))
+					a, b = *cfg.A, *cfg.B
+				} else {
+					cfg := struct {
+						A []item `envPrefix:"A_"`
+						B []item `envPrefix:"B_"`
+					}{A: items, B: items}
+					isNoErr(t, ParseWithOptions(&cfg, Options{Environment: environment}))
+					a, b = cfg.A, cfg.B
+				}
+				isEqual(t, "a", a[index].Name)
+				isEqual(t, "b", b[index].Name)
+				isEqual(t, []item{{Name: "first"}, {Name: "second"}}, items)
+			})
 		}
 	}
 }
