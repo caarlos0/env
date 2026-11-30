@@ -392,19 +392,20 @@ func doParseField(
 		return nil
 	}
 	params, err := parseFieldParams(refTypeField, opts)
-	if err != nil {
-		return err
-	}
 
 	explicitKey, _ := parseKeyForOption(refTypeField.Tag.Get(opts.TagName))
 	_, hasPrefix := refTypeField.Tag.Lookup(opts.PrefixTagName)
 	scalar := isScalarStruct(refField.Type(), opts.FuncMap) &&
-		(explicitKey != "" || params.HasDefaultValue || params.OwnKey != "" && !hasPrefix && opts.Environment[params.Key] != "")
+		(params.HasDefaultValue || explicitKey != "" && !hasPrefix ||
+			params.OwnKey != "" && (explicitKey != "" || !hasPrefix) && opts.Environment[params.Key] != "")
 	if !scalar && refField.Kind() == reflect.Pointer && refField.Elem().Kind() == reflect.Struct && !refField.IsNil() {
 		return parseInternal(refField.Interface(), processField, optionsWithEnvPrefix(refTypeField, opts))
 	}
 	if !scalar && refField.Kind() == reflect.Struct && refField.CanAddr() && refField.Type().Name() == "" {
 		return parseInternal(refField.Addr().Interface(), processField, optionsWithEnvPrefix(refTypeField, opts))
+	}
+	if err != nil {
+		return err
 	}
 
 	if params.Ignored {

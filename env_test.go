@@ -630,18 +630,28 @@ func TestSetenvAndTagOptsChain(t *testing.T) {
 }
 
 func TestJSONTag(t *testing.T) {
+	type child struct {
+		Value string `json:"VALUE"`
+	}
 	type config struct {
-		Key1 string `json:"KEY1"`
-		Key2 int    `json:"KEY2"`
+		Key1      string `json:"KEY1"`
+		Key2      int    `json:"KEY2"`
+		Nested    *child `json:"nested,omitempty"`
+		Anonymous struct {
+			Value string `json:"VALUE"`
+		} `json:"anonymous,omitempty"`
 	}
 
 	t.Setenv("KEY1", "VALUE7")
 	t.Setenv("KEY2", "5")
+	t.Setenv("VALUE", "nested")
 
-	cfg := config{}
+	cfg := config{Nested: &child{Value: "old"}}
 	isNoErr(t, ParseWithOptions(&cfg, Options{TagName: "json"}))
 	isEqual(t, "VALUE7", cfg.Key1)
 	isEqual(t, 5, cfg.Key2)
+	isEqual(t, "nested", cfg.Nested.Value)
+	isEqual(t, "nested", cfg.Anonymous.Value)
 }
 
 func TestParsesEnvInner(t *testing.T) {
@@ -1530,11 +1540,17 @@ func TestParseCustomScalarStructAsNestedContainer(t *testing.T) {
 	for _, required := range []bool{false, true} {
 		t.Run(fmt.Sprintf("required=%t", required), func(t *testing.T) {
 			var cfg struct {
-				Scalar *scalar `env:"SCALAR"`
-				Nested *scalar `envPrefix:"NESTED_"`
+				Scalar   *scalar `env:"SCALAR"`
+				Nested   *scalar `envPrefix:"NESTED_"`
+				Explicit *scalar `env:"NESTED" envPrefix:"NESTED_"`
+				Input    *scalar `env:"SCALAR" envPrefix:"NESTED_"`
+				Default  *scalar `env:"DEFAULT" envPrefix:"NESTED_" envDefault:"default"`
 			}
 			cfg.Scalar = &scalar{Value: "old"}
 			cfg.Nested = &scalar{Value: "old"}
+			cfg.Explicit = &scalar{Value: "old"}
+			cfg.Input = &scalar{Value: "old"}
+			cfg.Default = &scalar{Value: "old"}
 
 			err := ParseWithOptions(&cfg, Options{
 				UseFieldNameByDefault: true,
@@ -1553,6 +1569,9 @@ func TestParseCustomScalarStructAsNestedContainer(t *testing.T) {
 			isNoErr(t, err)
 			isEqual(t, "scalar", cfg.Scalar.Value)
 			isEqual(t, "nested", cfg.Nested.Value)
+			isEqual(t, "nested", cfg.Explicit.Value)
+			isEqual(t, "scalar", cfg.Input.Value)
+			isEqual(t, "default", cfg.Default.Value)
 		})
 		for _, test := range []struct {
 			name        string
