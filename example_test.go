@@ -456,29 +456,34 @@ func ExampleParse_errorHandling() {
 	// {Username:admin Password:}
 }
 
-// You can avoid setting defaults for non zero values
-// This could be useful for loading data from config file first
-// and then filling the rest from env
+// Preserve values loaded before parsing unless a non-empty environment variable
+// overrides them. Fields still at their zero value can use envDefault.
 func Example_setDefaultsForZeroValuesOnly() {
 	type Config struct {
-		Username string `env:"USERNAME" envDefault:"admin"`
-		Password string `env:"PASSWORD" envDefault:"qwerty"`
+		Host string `env:"HOST" envDefault:"localhost"`
+		Port int    `env:"PORT" envDefault:"8080"`
 	}
 
-	cfg := Config{
-		Username: "root",
+	for _, environment := range []map[string]string{
+		{},
+		{"HOST": ""},
+		{"HOST": "env.example"},
+	} {
+		cfg := Config{Host: "config.example"}
+		if err := ParseWithOptions(&cfg, Options{
+			Environment:                  environment,
+			SetDefaultsForZeroValuesOnly: true,
+		}); err != nil {
+			fmt.Println(err)
+			return
+		}
+		fmt.Printf("%s:%d\n", cfg.Host, cfg.Port)
 	}
 
-	if err := ParseWithOptions(&cfg, Options{
-		Environment:                  map[string]string{},
-		SetDefaultsForZeroValuesOnly: true,
-	}); err != nil {
-		fmt.Println(err)
-	}
-
-	fmt.Printf("%+v", cfg)
-	// Without SetDefaultsForZeroValuesOnly, the username would have been 'admin'.
-	// Output: {Username:root Password:qwerty}
+	// Output:
+	// config.example:8080
+	// config.example:8080
+	// env.example:8080
 }
 
 // An environment variable that is set but empty falls back to envDefault.
