@@ -136,6 +136,7 @@ There are a few options available in the functions that end with `WithOptions`:
 - `PrefixTagName`: specifies another prefix tag name to use rather than the default `envPrefix`
 - `DefaultValueTagName`: specifies another default tag name to use rather than the default `envDefault`
 - `RequiredIfNoDef`: set all `env` fields as required if they do not declare `envDefault`
+- `SetDefaultsForZeroValuesOnly`: apply `envDefault` only to fields with their Go zero value (such as `false` or `0`). A non-zero field keeps its value unless the environment provides a value that is non-empty after expansion, if enabled.
 - `OnSet`: allows to hook into the `env` parsing and do something when a value is set
 - `Prefix`: prefix to be used in all environment variables
 - `UseFieldNameByDefault`: defines whether or not `env` should use the field name by default if the `env` key is missing
