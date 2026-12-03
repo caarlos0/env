@@ -476,17 +476,8 @@ func doParseSlice(ref reflect.Value, processField processFieldFn, opts Options) 
 				}
 			}
 		}
-		hasIndexedEnvironment := counter > 0
-		for index := 0; index < initialized && !hasIndexedEnvironment; index++ {
-			prefix := fmt.Sprintf("%s%d%c", opts.Prefix, index, underscore)
-			for _, variable := range environments {
-				if strings.HasPrefix(variable, prefix) {
-					hasIndexedEnvironment = true
-					break
-				}
-			}
-		}
-		if !hasIndexedEnvironment {
+		// Keep existing aliases only when no environment key matches this prefix.
+		if len(environments) == 0 {
 			for index := 0; index < initialized; index++ {
 				if err := doParse(initial.Index(index), processField, optionsWithSliceEnvPrefix(opts, index)); err != nil {
 					return err

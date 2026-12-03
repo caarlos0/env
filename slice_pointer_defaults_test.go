@@ -140,3 +140,35 @@ func TestSharedSliceBackingArraysWithEnvironment(t *testing.T) {
 		}
 	}
 }
+
+func TestSharedSlicesWithNonIndexedPrefixMatches(t *testing.T) {
+	type item struct {
+		Seed string `env:"SEED" envDefault:"seed"`
+		Name string `env:"NAME,expand" envDefault:"${B_0_SEED}"`
+	}
+	for _, pointer := range []bool{false, true} {
+		t.Run(fmt.Sprintf("pointer=%t", pointer), func(t *testing.T) {
+			items := []item{{}}
+			opts := Options{Environment: map[string]string{"A_OTHER": "1", "B_OTHER": "1"}}
+			var a, b []item
+			if pointer {
+				cfg := struct {
+					A *[]item `envPrefix:"A_"`
+					B *[]item `envPrefix:"B_"`
+				}{A: &items, B: &items}
+				isNoErr(t, ParseWithOptions(&cfg, opts))
+				a, b = *cfg.A, *cfg.B
+			} else {
+				cfg := struct {
+					A []item `envPrefix:"A_"`
+					B []item `envPrefix:"B_"`
+				}{A: items, B: items}
+				isNoErr(t, ParseWithOptions(&cfg, opts))
+				a, b = cfg.A, cfg.B
+			}
+			isEqual(t, item{Seed: "seed"}, a[0])
+			isEqual(t, item{Seed: "seed", Name: "seed"}, b[0])
+			isEqual(t, item{}, items[0])
+		})
+	}
+}
