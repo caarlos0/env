@@ -121,13 +121,14 @@ type ParserFunc func(v string) (interface{}, error)
 // OnSetFn is a hook that can be run when a value is set.
 type OnSetFn func(tag string, value interface{}, isDefault bool)
 
-// processFieldFn is a function which takes all information about a field and processes it.
+// processFieldFn processes a field and reports whether a nonempty scalar value
+// was applied.
 type processFieldFn func(
 	refField reflect.Value,
 	refTypeField reflect.StructField,
 	opts Options,
 	fieldParams FieldParams,
-) error
+) (bool, error)
 
 // Options for the parser.
 type Options struct {
@@ -338,11 +339,19 @@ func GetFieldParamsWithOptions(v interface{}, opts Options) ([]FieldParams, erro
 	var result []FieldParams
 	err := parseInternal(
 		v,
-		func(_ reflect.Value, _ reflect.StructField, _ Options, fieldParams FieldParams) error {
+		func(refField reflect.Value, _ reflect.StructField, opts Options, fieldParams FieldParams) (bool, error) {
 			if fieldParams.OwnKey != "" {
 				result = append(result, fieldParams)
 			}
-			return nil
+			// Metadata must not expand values, read files or invoke callbacks.
+			// Keep indexed keys when those operations could leave no scalar value.
+			if fieldParams.Expand || fieldParams.LoadFile {
+				return false, nil
+			}
+			value, _, isDefault := getOr(
+				fieldParams.Key, fieldParams.DefaultValue, fieldParams.HasDefaultValue, opts.Environment,
+			)
+			return value != "" && (!isDefault || !opts.SetDefaultsForZeroValuesOnly || refField.IsZero()), nil
 		},
 		customOptions(opts),
 	)
@@ -416,7 +425,9 @@ func doParseField(
 		return nil
 	}
 
-	if err := processField(refField, refTypeField, opts, params); err != nil {
+	scalarSlice := isScalarSliceBinding(refTypeField, params, opts)
+	hasValue, err := processField(refField, refTypeField, opts, params)
+	if err != nil {
 		return err
 	}
 
@@ -429,11 +440,35 @@ func doParseField(
 		return doParse(refField, processField, optionsWithEnvPrefix(refTypeField, opts))
 	}
 
-	if isSliceOfStructs(refTypeField) {
+	if isSliceOfStructs(refTypeField) && (!scalarSlice || !hasValue) {
 		return doParseSlice(refField, processField, optionsWithEnvPrefix(refTypeField, opts))
 	}
 
 	return nil
+}
+
+// isScalarSliceBinding identifies fields eligible for scalar slice handling.
+// The caller must also check that processing applied a nonempty scalar value.
+// Keep prefix-only and empty inferred bindings as containers.
+func isScalarSliceBinding(field reflect.StructField, params FieldParams, opts Options) bool {
+	if !isSliceOfStructs(field) {
+		return false
+	}
+
+	sliceType := field.Type
+	if sliceType.Kind() == reflect.Pointer {
+		sliceType = sliceType.Elem()
+	}
+	elementType := sliceType.Elem()
+	_, hasParser := opts.FuncMap[elementType]
+	if !hasParser && !reflect.PointerTo(elementType).Implements(reflect.TypeOf((*encoding.TextUnmarshaler)(nil)).Elem()) {
+		return false
+	}
+
+	explicitKey, _ := parseKeyForOption(field.Tag.Get(opts.TagName))
+	_, hasPrefix := field.Tag.Lookup(opts.PrefixTagName)
+	return explicitKey != "" || params.HasDefaultValue ||
+		params.OwnKey != "" && !hasPrefix && opts.Environment[params.Key] != ""
 }
 
 func isSliceOfStructs(refTypeField reflect.StructField) bool {
@@ -520,10 +555,15 @@ func doParseSlice(ref reflect.Value, processField processFieldFn, opts Options) 
 	return nil
 }
 
-func setField(refField reflect.Value, refTypeField reflect.StructField, opts Options, fieldParams FieldParams) error {
+func setField(
+	refField reflect.Value,
+	refTypeField reflect.StructField,
+	opts Options,
+	fieldParams FieldParams,
+) (bool, error) {
 	value, isDefault, err := get(fieldParams, opts)
 	if err != nil {
-		return err
+		return false, err
 	}
 
 	// SetDefaultsForZeroValuesOnly is about defaults: a real env value
@@ -532,10 +572,10 @@ func setField(refField reflect.Value, refTypeField reflect.StructField, opts Opt
 	// silently dropped when the destination already held something
 	// non-zero. See #364.
 	if value != "" && (!isDefault || !opts.SetDefaultsForZeroValuesOnly || refField.IsZero()) {
-		return set(refField, refTypeField, value, opts.FuncMap)
+		return true, set(refField, refTypeField, value, opts.FuncMap)
 	}
 
-	return nil
+	return false, nil
 }
 
 const underscore rune = '_'
