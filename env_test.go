@@ -1590,10 +1590,16 @@ func TestParseCustomScalarStructAsNestedContainer(t *testing.T) {
 				want:        "nested",
 			},
 			{
+				name:        "absent input with absent child",
+				environment: map[string]string{"SCALAR": "scalar"},
+				want:        "old",
+				wantErr:     AggregateError{Errors: []error{VarIsNotSetError{Key: "VALUE"}, VarIsNotSetError{Key: "VALUE"}}},
+			},
+			{
 				name:        "empty inferred input with absent child",
 				environment: map[string]string{"SCALAR": "scalar", "NESTED": ""},
 				want:        "old",
-				wantErr:     AggregateError{Errors: []error{VarIsNotSetError{Key: "VALUE"}}},
+				wantErr:     AggregateError{Errors: []error{VarIsNotSetError{Key: "VALUE"}, VarIsNotSetError{Key: "VALUE"}}},
 			},
 			{
 				name:        "present inferred input",
@@ -1603,10 +1609,14 @@ func TestParseCustomScalarStructAsNestedContainer(t *testing.T) {
 		} {
 			t.Run(fmt.Sprintf("%s/required=%t", test.name, required), func(t *testing.T) {
 				var cfg struct {
-					Scalar scalar `env:"SCALAR"`
-					Nested *scalar
+					Scalar   scalar `env:"SCALAR"`
+					Nested   *scalar
+					Explicit *scalar `env:"NESTED"`
+					Default  *scalar `env:"DEFAULT" envDefault:"default"`
 				}
 				cfg.Nested = &scalar{Value: "old"}
+				cfg.Explicit = &scalar{Value: "old"}
+				cfg.Default = &scalar{Value: "old"}
 
 				err := ParseWithOptions(&cfg, Options{
 					UseFieldNameByDefault: true,
@@ -1626,6 +1636,8 @@ func TestParseCustomScalarStructAsNestedContainer(t *testing.T) {
 				isNoErr(t, err)
 				isEqual(t, "scalar", cfg.Scalar.Value)
 				isEqual(t, test.want, cfg.Nested.Value)
+				isEqual(t, test.want, cfg.Explicit.Value)
+				isEqual(t, "default", cfg.Default.Value)
 			})
 		}
 	}

@@ -395,8 +395,10 @@ func doParseField(
 
 	explicitKey, _ := parseKeyForOption(refTypeField.Tag.Get(opts.TagName))
 	_, hasPrefix := refTypeField.Tag.Lookup(opts.PrefixTagName)
+	container := refField.Kind() == reflect.Pointer && refField.Elem().Kind() == reflect.Struct && !refField.IsNil() ||
+		refField.Kind() == reflect.Struct && refField.CanAddr() && refField.Type().Name() == ""
 	scalar := isScalarStruct(refField.Type(), opts.FuncMap) &&
-		(params.HasDefaultValue || explicitKey != "" && !hasPrefix ||
+		(params.HasDefaultValue || explicitKey != "" && !hasPrefix && !container ||
 			params.OwnKey != "" && (explicitKey != "" || !hasPrefix) && opts.Environment[params.Key] != "")
 	if !scalar && refField.Kind() == reflect.Pointer && refField.Elem().Kind() == reflect.Struct && !refField.IsNil() {
 		return parseInternal(refField.Interface(), processField, optionsWithEnvPrefix(refTypeField, opts))
