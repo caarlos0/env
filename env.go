@@ -502,7 +502,12 @@ func doParseSlice(ref reflect.Value, processField processFieldFn, opts Options) 
 		}
 	}
 
-	if len(environments) > 0 {
+	initial := reflect.Indirect(ref)
+	var initialized int
+	if initial.IsValid() {
+		initialized = initial.Len()
+	}
+	if len(environments) > 0 || initialized > 0 {
 		counter := 0
 		for finished := false; !finished; {
 			finished = true
@@ -515,16 +520,19 @@ func doParseSlice(ref reflect.Value, processField processFieldFn, opts Options) 
 				}
 			}
 		}
+		// Keep existing aliases only when no environment key matches this prefix.
+		if len(environments) == 0 {
+			for index := 0; index < initialized; index++ {
+				if err := doParse(initial.Index(index), processField, optionsWithSliceEnvPrefix(opts, index)); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
 
 		sliceType := ref.Type()
-		initial := ref
-		var initialized int
 		if reflect.Pointer == ref.Kind() {
 			sliceType = sliceType.Elem()
-			initial = ref.Elem()
-		}
-		if initial.IsValid() {
-			initialized = initial.Len()
 		}
 
 		var capacity int
