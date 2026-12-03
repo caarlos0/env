@@ -456,20 +456,21 @@ func ExampleParse_errorHandling() {
 	// {Username:admin Password:}
 }
 
-// Preserve values loaded before parsing unless a non-empty environment variable
-// overrides them. Fields still at their zero value can use envDefault.
+// Keep non-zero config values unless the environment supplies a non-empty
+// value after expansion. Zero values such as false can still use envDefault.
 func Example_setDefaultsForZeroValuesOnly() {
 	type Config struct {
-		Host string `env:"HOST" envDefault:"localhost"`
-		Port int    `env:"PORT" envDefault:"8080"`
+		Host string `env:"HOST,expand" envDefault:"localhost"`
+		TLS  bool   `env:"TLS" envDefault:"true"`
 	}
 
 	for _, environment := range []map[string]string{
 		{},
 		{"HOST": ""},
+		{"HOST": "$MISSING"},
 		{"HOST": "env.example"},
 	} {
-		cfg := Config{Host: "config.example"}
+		cfg := Config{Host: "config.example", TLS: false}
 		if err := ParseWithOptions(&cfg, Options{
 			Environment:                  environment,
 			SetDefaultsForZeroValuesOnly: true,
@@ -477,13 +478,14 @@ func Example_setDefaultsForZeroValuesOnly() {
 			fmt.Println(err)
 			return
 		}
-		fmt.Printf("%s:%d\n", cfg.Host, cfg.Port)
+		fmt.Printf("%s (TLS: %t)\n", cfg.Host, cfg.TLS)
 	}
 
 	// Output:
-	// config.example:8080
-	// config.example:8080
-	// env.example:8080
+	// config.example (TLS: true)
+	// config.example (TLS: true)
+	// config.example (TLS: true)
+	// env.example (TLS: true)
 }
 
 // An environment variable that is set but empty falls back to envDefault.
