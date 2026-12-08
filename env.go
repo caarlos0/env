@@ -769,11 +769,11 @@ func set(field reflect.Value, sf reflect.StructField, value string, funcMap map[
 		return nil
 	}
 
-	switch field.Kind() {
+	switch fieldee.Kind() {
 	case reflect.Slice:
-		return handleSlice(field, value, sf, funcMap)
+		return handleSlice(fieldee, value, sf, funcMap)
 	case reflect.Map:
-		return handleMap(field, value, sf, funcMap)
+		return handleMap(fieldee, value, sf, funcMap)
 	}
 
 	return newNoParserError(sf)
@@ -786,7 +786,7 @@ func handleSlice(field reflect.Value, value string, sf reflect.StructField, func
 	}
 	parts := strings.Split(value, separator)
 
-	typee := sf.Type.Elem()
+	typee := field.Type().Elem()
 	if typee.Kind() == reflect.Pointer {
 		typee = typee.Elem()
 	}
@@ -803,14 +803,14 @@ func handleSlice(field reflect.Value, value string, sf reflect.StructField, func
 		}
 	}
 
-	result := reflect.MakeSlice(sf.Type, 0, len(parts))
+	result := reflect.MakeSlice(field.Type(), 0, len(parts))
 	for _, part := range parts {
 		r, err := parserFunc(part)
 		if err != nil {
 			return newParseError(sf, err)
 		}
 		v := reflect.ValueOf(r).Convert(typee)
-		if sf.Type.Elem().Kind() == reflect.Pointer {
+		if field.Type().Elem().Kind() == reflect.Pointer {
 			v = reflect.New(typee)
 			v.Elem().Set(reflect.ValueOf(r).Convert(typee))
 		}
@@ -821,7 +821,7 @@ func handleSlice(field reflect.Value, value string, sf reflect.StructField, func
 }
 
 func handleMap(field reflect.Value, value string, sf reflect.StructField, funcMap map[reflect.Type]ParserFunc) error {
-	keyType := sf.Type.Key()
+	keyType := field.Type().Key()
 	keyParserFunc, ok := funcMap[keyType]
 	if !ok {
 		keyParserFunc, ok = defaultBuiltInParsers[keyType.Kind()]
@@ -830,7 +830,7 @@ func handleMap(field reflect.Value, value string, sf reflect.StructField, funcMa
 		}
 	}
 
-	elemType := sf.Type.Elem()
+	elemType := field.Type().Elem()
 	elemParserFunc, ok := funcMap[elemType]
 	if !ok {
 		elemParserFunc, ok = defaultBuiltInParsers[elemType.Kind()]
@@ -849,7 +849,7 @@ func handleMap(field reflect.Value, value string, sf reflect.StructField, funcMa
 		keyValSeparator = ":"
 	}
 
-	result := reflect.MakeMap(sf.Type)
+	result := reflect.MakeMap(field.Type())
 	for _, part := range strings.Split(value, separator) {
 		pairs := strings.SplitN(part, keyValSeparator, 2)
 		if len(pairs) != 2 {
