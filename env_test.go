@@ -1802,6 +1802,22 @@ func TestNoEnvKey(t *testing.T) {
 	isEqual(t, "", cfg.bar)
 }
 
+func TestUseFieldNameByDefaultDoesNotRecurseIntoTextUnmarshaler(t *testing.T) {
+	type Config struct {
+		URL url.URL
+	}
+	var cfg Config
+	isNoErr(t, ParseWithOptions(&cfg, Options{
+		UseFieldNameByDefault: true,
+		Environment: map[string]string{
+			"URL":  "http://example.com/a/b",
+			"PATH": "/usr/bin",
+			"HOST": "evil",
+		},
+	}))
+	isEqual(t, "http://example.com/a/b", cfg.URL.String())
+}
+
 func TestToEnv(t *testing.T) {
 	for in, out := range map[string]string{
 		"Foo":          "FOO",
