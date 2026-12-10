@@ -2,6 +2,7 @@ package env
 
 import (
 	"fmt"
+	"net/url"
 	"reflect"
 	"strings"
 )
@@ -186,5 +187,15 @@ func newParseValueError(message string, err error) error {
 }
 
 func (e ParseValueError) Error() string {
+	// Both url.Error and its cause can quote credential-bearing URL components.
+	if urlErr, ok := e.Err.(*url.Error); ok {
+		switch urlErr.Err.(type) {
+		case url.EscapeError:
+			return e.Msg + ": invalid URL escape"
+		case url.InvalidHostError:
+			return e.Msg + ": invalid character in host name"
+		}
+		return e.Msg
+	}
 	return fmt.Sprintf("%s: %v", e.Msg, e.Err)
 }

@@ -1568,8 +1568,33 @@ func TestParseInvalidURL(t *testing.T) {
 	t.Setenv("EXAMPLE_URL_2", "nope://s s/")
 
 	err := Parse(&config{})
-	isErrorWithMessage(t, err, `env: parse error on field "ExampleURL" of type "url.URL": unable to parse URL: parse "nope://s s/": invalid character " " in host name`)
+	isErrorWithMessage(t, err, `env: parse error on field "ExampleURL" of type "url.URL": unable to parse URL: invalid character in host name`)
 	isTrue(t, errors.Is(err, ParseError{}))
+}
+
+func TestInvalidURLOmitsCredentials(t *testing.T) {
+	const secret = "test-only-credential"
+	for _, tc := range []struct {
+		name, input, reason string
+	}{
+		{"password with unescaped percent", "postgres://app:" + secret + "%@db.example/app", "unable to parse URL: invalid URL escape"},
+		{"query token with invalid host", "https://api example.test/path?token=" + secret, "unable to parse URL: invalid character in host name"},
+		{"query token with invalid port", "https://example.test:bad/path?token=" + secret, "unable to parse URL"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var cfg struct {
+				Endpoint url.URL `env:"ENDPOINT"`
+			}
+			t.Setenv("ENDPOINT", tc.input)
+
+			err := Parse(&cfg)
+			isTrue(t, errors.Is(err, ParseError{}))
+			if strings.Contains(err.Error(), secret) {
+				t.Fatal("parse error exposed the URL credential")
+			}
+			isErrorWithMessage(t, err, `env: parse error on field "Endpoint" of type "url.URL": `+tc.reason)
+		})
+	}
 }
 
 func TestIgnoresUnexported(t *testing.T) {
