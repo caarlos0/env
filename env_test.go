@@ -515,6 +515,22 @@ func TestParsesEnvInvalidMap(t *testing.T) {
 	isTrue(t, errors.Is(err, ParseError{}))
 }
 
+func TestInvalidMapEntryOmitsValue(t *testing.T) {
+	var cfg struct {
+		Headers map[string]string `env:"HEADERS"`
+	}
+
+	const token = "test-only-header-token"
+	t.Setenv("HEADERS", "Accept:application/json,Authorization=Bearer "+token)
+
+	err := Parse(&cfg)
+	isTrue(t, errors.Is(err, ParseError{}))
+	if strings.Contains(err.Error(), token) {
+		t.Fatal("parse error exposed the bearer token from the malformed header")
+	}
+	isErrorWithMessage(t, err, `env: parse error on field "Headers" of type "map[string]string": expected a map entry in "key:value" format`)
+}
+
 func TestParseCustomMapType(t *testing.T) {
 	type custommap map[string]bool
 

@@ -853,7 +853,7 @@ func handleMap(field reflect.Value, value string, sf reflect.StructField, funcMa
 	for _, part := range strings.Split(value, separator) {
 		pairs := strings.SplitN(part, keyValSeparator, 2)
 		if len(pairs) != 2 {
-			return newParseError(sf, fmt.Errorf(`%q should be in "key%svalue" format`, part, keyValSeparator))
+			return newParseError(sf, fmt.Errorf(`expected a map entry in "key%svalue" format`, keyValSeparator))
 		}
 
 		key, err := keyParserFunc(pairs[0])
