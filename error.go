@@ -60,7 +60,8 @@ func (e AggregateError) Is(err error) bool {
 type ParseError struct {
 	Name string
 	Type reflect.Type
-	Err  error
+	// Err retains the parser cause, which may contain the environment value.
+	Err error
 }
 
 func newParseError(sf reflect.StructField, err error) error {
@@ -69,6 +70,22 @@ func newParseError(sf reflect.StructField, err error) error {
 
 func (e ParseError) Error() string {
 	return fmt.Sprintf("parse error on field %q of type %q: %v", e.Name, e.Type, e.Err)
+}
+
+// A string validator can include a password or token in its error message.
+type stringValidationError struct{ cause error }
+
+func (e stringValidationError) Error() string { return "string rejected by parser" }
+func (e stringValidationError) Unwrap() error { return e.cause }
+
+func conversionError(sf reflect.StructField, target reflect.Type, err error) error {
+	if target.Kind() == reflect.Pointer {
+		target = target.Elem()
+	}
+	if target.Kind() == reflect.String {
+		err = stringValidationError{err}
+	}
+	return newParseError(sf, err)
 }
 
 // NotStructPtrError occurs when pass something that is not a pointer to a struct to Parse.

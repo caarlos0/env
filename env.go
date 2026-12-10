@@ -735,7 +735,7 @@ func getOr(key, defaultValue string, defExists bool, envs map[string]string) (va
 func set(field reflect.Value, sf reflect.StructField, value string, funcMap map[reflect.Type]ParserFunc) error {
 	if tm := asTextUnmarshaler(field); tm != nil {
 		if err := tm.UnmarshalText([]byte(value)); err != nil {
-			return newParseError(sf, err)
+			return conversionError(sf, sf.Type, err)
 		}
 		return nil
 	}
@@ -751,7 +751,7 @@ func set(field reflect.Value, sf reflect.StructField, value string, funcMap map[
 	if ok {
 		val, err := parserFunc(value)
 		if err != nil {
-			return newParseError(sf, err)
+			return conversionError(sf, typee, err)
 		}
 
 		fieldee.Set(reflect.ValueOf(val))
@@ -807,7 +807,7 @@ func handleSlice(field reflect.Value, value string, sf reflect.StructField, func
 	for _, part := range parts {
 		r, err := parserFunc(part)
 		if err != nil {
-			return newParseError(sf, err)
+			return conversionError(sf, typee, err)
 		}
 		v := reflect.ValueOf(r).Convert(typee)
 		if sf.Type.Elem().Kind() == reflect.Pointer {
@@ -858,12 +858,12 @@ func handleMap(field reflect.Value, value string, sf reflect.StructField, funcMa
 
 		key, err := keyParserFunc(pairs[0])
 		if err != nil {
-			return newParseError(sf, err)
+			return conversionError(sf, keyType, err)
 		}
 
 		elem, err := elemParserFunc(pairs[1])
 		if err != nil {
-			return newParseError(sf, err)
+			return conversionError(sf, elemType, err)
 		}
 
 		result.SetMapIndex(reflect.ValueOf(key).Convert(keyType), reflect.ValueOf(elem).Convert(elemType))
@@ -903,7 +903,7 @@ func parseTextUnmarshalers(field reflect.Value, data []string, sf reflect.Struct
 		}
 		tm := sv.Interface().(encoding.TextUnmarshaler)
 		if err := tm.UnmarshalText([]byte(v)); err != nil {
-			return newParseError(sf, err)
+			return conversionError(sf, elemType, err)
 		}
 		if kind == reflect.Pointer {
 			slice.Index(i).Set(sv)
