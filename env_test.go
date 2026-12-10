@@ -515,6 +515,22 @@ func TestParsesEnvInvalidMap(t *testing.T) {
 	isTrue(t, errors.Is(err, ParseError{}))
 }
 
+func TestInvalidMapEntryOmitsValue(t *testing.T) {
+	var cfg struct {
+		Headers map[string]string `env:"HEADERS"`
+	}
+
+	const token = "test-only-header-token"
+	t.Setenv("HEADERS", "Accept:application/json,Authorization=Bearer "+token)
+
+	err := Parse(&cfg)
+	isTrue(t, errors.Is(err, ParseError{}))
+	if strings.Contains(err.Error(), token) {
+		t.Fatal("parse error exposed the bearer token from the malformed header")
+	}
+	isErrorWithMessage(t, err, `env: parse error on field "Headers" of type "map[string]string": expected a map entry in "key:value" format`)
+}
+
 func TestParseCustomMapType(t *testing.T) {
 	type custommap map[string]bool
 
@@ -595,6 +611,25 @@ func TestParseMapCustomKeyTypeError(t *testing.T) {
 	isTrue(t, errors.Is(err, ParseError{}))
 }
 
+func TestMapKeyErrorOmitsValue(t *testing.T) {
+	type CustomKey string
+
+	type config struct {
+		SecretKey map[CustomKey]bool `env:"SECRET"`
+	}
+
+	t.Setenv("SECRET", "test-only-api-key:1")
+
+	var cfg config
+	err := ParseWithOptions(&cfg, Options{FuncMap: map[reflect.Type]ParserFunc{
+		reflect.TypeOf(CustomKey("")): func(value string) (interface{}, error) {
+			return nil, fmt.Errorf("invalid API key %q", value)
+		},
+	}})
+	isTrue(t, errors.Is(err, ParseError{}))
+	isErrorWithMessage(t, err, `env: parse error on field "SecretKey" of type "map[env.CustomKey]bool": string rejected by parser`)
+}
+
 func TestParseMapCustomValueTypeError(t *testing.T) {
 	type Customval string
 
@@ -611,6 +646,25 @@ func TestParseMapCustomValueTypeError(t *testing.T) {
 		},
 	}})
 	isTrue(t, errors.Is(err, ParseError{}))
+}
+
+func TestMapValueErrorOmitsToken(t *testing.T) {
+	type Customval string
+
+	type config struct {
+		Headers map[string]Customval `env:"HEADERS"`
+	}
+
+	t.Setenv("HEADERS", "Authorization:Bearer test-only-header-token")
+
+	var cfg config
+	err := ParseWithOptions(&cfg, Options{FuncMap: map[reflect.Type]ParserFunc{
+		reflect.TypeOf(Customval("")): func(value string) (interface{}, error) {
+			return nil, fmt.Errorf("invalid header value %q", value)
+		},
+	}})
+	isTrue(t, errors.Is(err, ParseError{}))
+	isErrorWithMessage(t, err, `env: parse error on field "Headers" of type "map[string]env.Customval": string rejected by parser`)
 }
 
 func TestSetenvAndTagOptsChain(t *testing.T) {
@@ -1230,6 +1284,32 @@ func TestParseWithOptionsInvalidType(t *testing.T) {
 	isTrue(t, errors.Is(err, NotStructPtrError{}))
 }
 
+func TestStringErrorOmitsToken(t *testing.T) {
+	type apiToken string
+	var cfg struct {
+		Key    string     `env:"API_KEY"`
+		Token  *apiToken  `env:"API_TOKEN"`
+		Tokens []apiToken `env:"API_TOKEN"`
+	}
+	const secret = "test-only-token"
+	t.Setenv("API_KEY", secret)
+	t.Setenv("API_TOKEN", secret)
+	cause := errors.New("invalid token prefix")
+	validate := func(value string) (interface{}, error) {
+		return nil, fmt.Errorf("%w: %q", cause, value)
+	}
+	err := ParseWithOptions(&cfg, Options{FuncMap: map[reflect.Type]ParserFunc{
+		reflect.TypeOf(""):           validate,
+		reflect.TypeOf(apiToken("")): validate,
+	}})
+	isErrorWithMessage(t, err, `env: parse error on field "Key" of type "string": string rejected by parser; `+
+		`parse error on field "Token" of type "*env.apiToken": string rejected by parser; `+
+		`parse error on field "Tokens" of type "[]env.apiToken": string rejected by parser`)
+	fieldErr, ok := errors.AsType[ParseError](err)
+	isTrue(t, ok)
+	isTrue(t, errors.Is(fieldErr.Err, cause))
+}
+
 func TestCustomParserError(t *testing.T) {
 	type foo struct {
 		name string
@@ -1453,6 +1533,25 @@ func TestTextUnmarshalersError(t *testing.T) {
 	isTrue(t, errors.Is(err, ParseError{}))
 }
 
+type textToken string
+
+func (t *textToken) UnmarshalText(value []byte) error {
+	if !strings.HasPrefix(string(value), "tok_") {
+		return fmt.Errorf("invalid token %q", value)
+	}
+	*t = textToken(value)
+	return nil
+}
+
+func TestTextSliceErrorOmitsToken(t *testing.T) {
+	var cfg struct {
+		Tokens []*textToken `env:"TOKENS"`
+	}
+	t.Setenv("TOKENS", "tok_first,test-only-secret")
+	err := Parse(&cfg)
+	isErrorWithMessage(t, err, `env: parse error on field "Tokens" of type "[]*env.textToken": string rejected by parser`)
+}
+
 func TestParseURL(t *testing.T) {
 	type config struct {
 		ExampleURL url.URL `env:"EXAMPLE_URL" envDefault:"https://google.com"`
@@ -1469,8 +1568,33 @@ func TestParseInvalidURL(t *testing.T) {
 	t.Setenv("EXAMPLE_URL_2", "nope://s s/")
 
 	err := Parse(&config{})
-	isErrorWithMessage(t, err, `env: parse error on field "ExampleURL" of type "url.URL": unable to parse URL: parse "nope://s s/": invalid character " " in host name`)
+	isErrorWithMessage(t, err, `env: parse error on field "ExampleURL" of type "url.URL": unable to parse URL: invalid character in host name`)
 	isTrue(t, errors.Is(err, ParseError{}))
+}
+
+func TestInvalidURLOmitsCredentials(t *testing.T) {
+	const secret = "test-only-credential"
+	for _, tc := range []struct {
+		name, input, reason string
+	}{
+		{"password with unescaped percent", "postgres://app:" + secret + "%@db.example/app", "unable to parse URL: invalid URL escape"},
+		{"query token with invalid host", "https://api example.test/path?token=" + secret, "unable to parse URL: invalid character in host name"},
+		{"query token with invalid port", "https://example.test:bad/path?token=" + secret, "unable to parse URL"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var cfg struct {
+				Endpoint url.URL `env:"ENDPOINT"`
+			}
+			t.Setenv("ENDPOINT", tc.input)
+
+			err := Parse(&cfg)
+			isTrue(t, errors.Is(err, ParseError{}))
+			if strings.Contains(err.Error(), secret) {
+				t.Fatal("parse error exposed the URL credential")
+			}
+			isErrorWithMessage(t, err, `env: parse error on field "Endpoint" of type "url.URL": `+tc.reason)
+		})
+	}
 }
 
 func TestIgnoresUnexported(t *testing.T) {
