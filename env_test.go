@@ -2622,7 +2622,7 @@ func TestIssue435NonConsecutiveSliceIndices(t *testing.T) {
 
 		maxIntStr := strconv.Itoa(int(^uint(0) >> 1))
 		env := map[string]string{
-			"FOO_0_STR": "valid",
+			"FOO_0_STR":                          "valid",
 			fmt.Sprintf("FOO_%s_STR", maxIntStr): "overflow",
 		}
 		var cfg Config
@@ -2665,6 +2665,89 @@ func TestIssue435NonConsecutiveSliceIndices(t *testing.T) {
 		isEqual(t, 1002, len(cfg.Foo))
 		isEqual(t, "val-0", cfg.Foo[0].Str)
 		isEqual(t, "val-1001", cfg.Foo[1001].Str)
+	})
+
+	t.Run("generated gaps remain stable across repeated parses", func(t *testing.T) {
+		type Entry struct {
+			Name string `env:"NAME,required"`
+			Tag  string `env:"TAG" envDefault:"def"`
+		}
+		type Config struct {
+			Items []Entry `envPrefix:"APP_"`
+		}
+
+		env := map[string]string{
+			"APP_0_NAME": "first",
+			"APP_2_NAME": "third",
+		}
+		var cfg Config
+		isNoErr(t, ParseWithOptions(&cfg, Options{Environment: env}))
+		isEqual(t, 3, len(cfg.Items))
+		isEqual(t, "first", cfg.Items[0].Name)
+		isEqual(t, "def", cfg.Items[0].Tag)
+		isEqual(t, Entry{}, cfg.Items[1])
+		isEqual(t, "third", cfg.Items[2].Name)
+		isEqual(t, "def", cfg.Items[2].Tag)
+
+		isNoErr(t, ParseWithOptions(&cfg, Options{Environment: env}))
+		isEqual(t, 3, len(cfg.Items))
+		isEqual(t, "first", cfg.Items[0].Name)
+		isEqual(t, Entry{}, cfg.Items[1])
+		isEqual(t, "third", cfg.Items[2].Name)
+	})
+
+	t.Run("unrelated indexed scalar key does not activate slice element", func(t *testing.T) {
+		type Entry struct {
+			Name string `env:"NAME,required"`
+		}
+		type Config struct {
+			Items  []Entry `envPrefix:"APP_"`
+			Metric int     `env:"APP_2_METRIC"`
+		}
+
+		env := map[string]string{
+			"APP_0_NAME":   "first",
+			"APP_2_METRIC": "42",
+		}
+		var cfg Config
+		isNoErr(t, ParseWithOptions(&cfg, Options{Environment: env}))
+		isEqual(t, 1, len(cfg.Items))
+		isEqual(t, "first", cfg.Items[0].Name)
+		isEqual(t, 42, cfg.Metric)
+	})
+
+	t.Run("nested struct and nested slice keys activate parent slice element", func(t *testing.T) {
+		type Sub struct {
+			Val string `env:"VAL"`
+		}
+		type Meta struct {
+			Label string `env:"LABEL"`
+		}
+		type Entry struct {
+			unexported string //nolint:unused
+			Ignored    string `env:"-"`
+			Meta       *Meta  `envPrefix:"META_"`
+			Subs       []Sub  `envPrefix:"SUB"`
+			Next       *Entry
+		}
+		type Config struct {
+			Items []Entry `envPrefix:"APP_"`
+		}
+
+		env := map[string]string{
+			"APP_0_META_LABEL": "m0",
+			"APP_2_SUB_0_VAL":  "s2",
+		}
+		var cfg Config
+		cfg.Items = []Entry{
+			{Meta: &Meta{}},
+		}
+		isNoErr(t, ParseWithOptions(&cfg, Options{Environment: env}))
+		isEqual(t, 3, len(cfg.Items))
+		isEqual(t, "m0", cfg.Items[0].Meta.Label)
+		isEqual(t, 0, len(cfg.Items[1].Subs))
+		isEqual(t, 1, len(cfg.Items[2].Subs))
+		isEqual(t, "s2", cfg.Items[2].Subs[0].Val)
 	})
 }
 

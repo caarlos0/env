@@ -462,10 +462,80 @@ func isCanonicalIndex(s string) bool {
 	return true
 }
 
+func sliceElementMatchesKey(
+	elemType reflect.Type,
+	keyPrefix string,
+	fieldKey string,
+	opts Options,
+	visited map[reflect.Type]bool,
+) bool {
+	if visited[elemType] {
+		return false
+	}
+	visited[elemType] = true
+	defer delete(visited, elemType)
+
+	for i := 0; i < elemType.NumField(); i++ {
+		sf := elemType.Field(i)
+		if !sf.IsExported() {
+			continue
+		}
+
+		params, err := parseFieldParams(sf, opts)
+		if err != nil || params.Ignored {
+			continue
+		}
+		if params.OwnKey != "" && fieldKey == keyPrefix+params.OwnKey {
+			return true
+		}
+
+		ft := sf.Type
+		if ft.Kind() == reflect.Pointer {
+			ft = ft.Elem()
+		}
+		if ft.Kind() == reflect.Struct {
+			nextPrefix := keyPrefix + sf.Tag.Get(opts.PrefixTagName)
+			if sliceElementMatchesKey(ft, nextPrefix, fieldKey, opts, visited) {
+				return true
+			}
+			continue
+		}
+		if isSliceOfStructs(sf) {
+			nextPrefix := keyPrefix + sf.Tag.Get(opts.PrefixTagName)
+			if nextPrefix != "" && !strings.HasSuffix(nextPrefix, string(underscore)) {
+				nextPrefix += string(underscore)
+			}
+			if strings.HasPrefix(fieldKey, nextPrefix) {
+				rest := fieldKey[len(nextPrefix):]
+				subIdxStr, subFieldKey, found := strings.Cut(rest, string(underscore))
+				if found && isCanonicalIndex(subIdxStr) {
+					if sliceElementMatchesKey(ft.Elem(), "", subFieldKey, opts, visited) {
+						return true
+					}
+				}
+			}
+		}
+	}
+
+	return false
+}
+
 func doParseSlice(ref reflect.Value, processField processFieldFn, opts Options) error {
 	if opts.Prefix != "" && !strings.HasSuffix(opts.Prefix, string(underscore)) {
 		opts.Prefix += string(underscore)
 	}
+
+	sliceType := ref.Type()
+	initial := ref
+	var initialized int
+	if reflect.Pointer == ref.Kind() {
+		sliceType = sliceType.Elem()
+		initial = ref.Elem()
+	}
+	if initial.IsValid() {
+		initialized = initial.Len()
+	}
+	elemType := sliceType.Elem()
 
 	var hasPrefix bool
 	indexSet := make(map[int]struct{})
@@ -475,8 +545,11 @@ func doParseSlice(ref reflect.Value, processField processFieldFn, opts Options) 
 		}
 		hasPrefix = true
 		rest := environment[len(opts.Prefix):]
-		idxStr, _, found := strings.Cut(rest, string(underscore))
+		idxStr, fieldKey, found := strings.Cut(rest, string(underscore))
 		if !found {
+			continue
+		}
+		if !sliceElementMatchesKey(elemType, "", fieldKey, opts, make(map[reflect.Type]bool)) {
 			continue
 		}
 		idx, err := strconv.Atoi(idxStr)
@@ -494,17 +567,6 @@ func doParseSlice(ref reflect.Value, processField processFieldFn, opts Options) 
 
 	if !hasPrefix {
 		return nil
-	}
-
-	sliceType := ref.Type()
-	initial := ref
-	var initialized int
-	if reflect.Pointer == ref.Kind() {
-		sliceType = sliceType.Elem()
-		initial = ref.Elem()
-	}
-	if initial.IsValid() {
-		initialized = initial.Len()
 	}
 
 	if len(indexSet) == 0 && initialized == 0 {
@@ -545,10 +607,16 @@ func doParseSlice(ref reflect.Value, processField processFieldFn, opts Options) 
 	for i := 0; i < capacity; i++ {
 		item := result.Index(i)
 		isPreexisting := i < initialized
+		_, hasEnv := indexSet[i]
 		if isPreexisting {
 			item.Set(initial.Index(i))
+			// Preserve zero-valued sparse gaps created by an earlier parse
+			// across repeated parses while retaining validation of genuinely
+			// preinitialized entries.
+			if !hasEnv && i < maxIndex && initial.Index(i).IsZero() {
+				continue
+			}
 		}
-		_, hasEnv := indexSet[i]
 		if isPreexisting || hasEnv {
 			if err := doParse(item, processField, optionsWithSliceEnvPrefix(opts, i)); err != nil {
 				return err
