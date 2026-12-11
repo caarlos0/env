@@ -1866,6 +1866,109 @@ func TestGetFieldParams(t *testing.T) {
 	isTrue(t, areEqual(params, expectedParams))
 }
 
+func TestGetFieldParamsLeavesConfigUnchanged(t *testing.T) {
+	type server struct {
+		Host string `env:"HOST"`
+	}
+
+	t.Run("init pointer", func(t *testing.T) {
+		var cfg struct {
+			Server *server `env:",init" envPrefix:"SERVER_"`
+		}
+		params, err := GetFieldParamsWithOptions(&cfg, Options{Environment: map[string]string{}})
+		isNoErr(t, err)
+		isEqual(t, []FieldParams{{OwnKey: "HOST", Key: "SERVER_HOST"}}, params)
+		if cfg.Server != nil {
+			t.Errorf("GetFieldParamsWithOptions initialized Server: %+v", cfg.Server)
+		}
+	})
+
+	t.Run("indexed slice", func(t *testing.T) {
+		servers := []server{{Host: "original"}}
+		cfg := struct {
+			Servers []server `envPrefix:"SERVERS_"`
+		}{Servers: servers}
+		params, err := GetFieldParamsWithOptions(&cfg, Options{Environment: map[string]string{
+			"SERVERS_0_HOST": "api",
+			"SERVERS_1_HOST": "worker",
+		}})
+		isNoErr(t, err)
+		isEqual(t, []FieldParams{
+			{OwnKey: "HOST", Key: "SERVERS_0_HOST"},
+			{OwnKey: "HOST", Key: "SERVERS_1_HOST"},
+		}, params)
+		isEqual(t, []server{{Host: "original"}}, cfg.Servers)
+		if &cfg.Servers[0] != &servers[0] {
+			t.Error("GetFieldParamsWithOptions replaced the Servers backing array")
+		}
+	})
+
+	t.Run("indexed slice pointer", func(t *testing.T) {
+		servers := []server{{Host: "original"}}
+		cfg := struct {
+			Servers *[]server `envPrefix:"SERVERS_"`
+		}{Servers: &servers}
+		params, err := GetFieldParamsWithOptions(&cfg, Options{Environment: map[string]string{
+			"SERVERS_0_HOST": "api",
+		}})
+		isNoErr(t, err)
+		isEqual(t, []FieldParams{{OwnKey: "HOST", Key: "SERVERS_0_HOST"}}, params)
+		if cfg.Servers != &servers {
+			t.Error("GetFieldParamsWithOptions replaced the Servers pointer")
+		}
+	})
+
+	t.Run("nil indexed slice", func(t *testing.T) {
+		var cfg struct {
+			Servers []server `envPrefix:"SERVERS_"`
+		}
+		params, err := GetFieldParamsWithOptions(&cfg, Options{Environment: map[string]string{
+			"SERVERS_0_HOST": "api",
+		}})
+		isNoErr(t, err)
+		isEqual(t, []FieldParams{{OwnKey: "HOST", Key: "SERVERS_0_HOST"}}, params)
+		if cfg.Servers != nil {
+			t.Error("GetFieldParamsWithOptions initialized the nil Servers slice")
+		}
+	})
+
+	t.Run("init pointer in indexed element", func(t *testing.T) {
+		type element struct {
+			Server *server `env:",init" envPrefix:"SERVER_"`
+		}
+		cfg := struct {
+			Elements []element `envPrefix:"ELEMENTS_"`
+		}{Elements: []element{{}}}
+		params, err := GetFieldParamsWithOptions(&cfg, Options{Environment: map[string]string{
+			"ELEMENTS_0_SERVER_HOST": "api",
+		}})
+		isNoErr(t, err)
+		isEqual(t, []FieldParams{{OwnKey: "HOST", Key: "ELEMENTS_0_SERVER_HOST"}}, params)
+		isEqual(t, []element{{}}, cfg.Elements)
+	})
+
+	t.Run("init through shared pointer in indexed element", func(t *testing.T) {
+		type group struct {
+			Server *server `env:",init" envPrefix:"SERVER_"`
+		}
+		type element struct {
+			Group *group `envPrefix:"GROUP_"`
+		}
+		shared := &group{}
+		cfg := struct {
+			Elements []element `envPrefix:"ELEMENTS_"`
+		}{Elements: []element{{Group: shared}}}
+		params, err := GetFieldParamsWithOptions(&cfg, Options{Environment: map[string]string{
+			"ELEMENTS_0_GROUP_SERVER_HOST": "api",
+		}})
+		isNoErr(t, err)
+		isEqual(t, []FieldParams{{OwnKey: "HOST", Key: "ELEMENTS_0_GROUP_SERVER_HOST"}}, params)
+		if shared.Server != nil {
+			t.Error("GetFieldParamsWithOptions initialized Server through a shared pointer")
+		}
+	})
+}
+
 func TestGetFieldParamsRequiredIfNoDef(t *testing.T) {
 	var cfg struct {
 		Address  string `env:"ADDRESS"`

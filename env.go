@@ -175,6 +175,8 @@ type Options struct {
 	// Used internally. maps the env variable key to its resolved string value.
 	// (for env var expansion)
 	rawEnvVars map[string]string
+
+	metadataOnly bool
 }
 
 // expand replaces ${var} or $var in val, expanding the values it refers to
@@ -272,6 +274,7 @@ func optionsWithSliceEnvPrefix(opts Options, index int) Options {
 		SetDefaultsForZeroValuesOnly: opts.SetDefaultsForZeroValuesOnly,
 		FuncMap:                      opts.FuncMap,
 		rawEnvVars:                   opts.rawEnvVars,
+		metadataOnly:                 opts.metadataOnly,
 	}
 }
 
@@ -288,6 +291,7 @@ func optionsWithEnvPrefix(field reflect.StructField, opts Options) Options {
 		SetDefaultsForZeroValuesOnly: opts.SetDefaultsForZeroValuesOnly,
 		FuncMap:                      opts.FuncMap,
 		rawEnvVars:                   opts.rawEnvVars,
+		metadataOnly:                 opts.metadataOnly,
 	}
 }
 
@@ -328,14 +332,16 @@ func Must[T any](t T, err error) T {
 }
 
 // GetFieldParams parses a struct containing `env` tags and returns information about
-// tags it found.
+// tags it found without modifying the struct.
 func GetFieldParams(v interface{}) ([]FieldParams, error) {
 	return GetFieldParamsWithOptions(v, defaultOptions())
 }
 
 // GetFieldParamsWithOptions parses a struct containing `env` tags and returns information about
-// tags it found.
+// tags it found without modifying the struct.
 func GetFieldParamsWithOptions(v interface{}, opts Options) ([]FieldParams, error) {
+	opts = customOptions(opts)
+	opts.metadataOnly = true
 	var result []FieldParams
 	err := parseInternal(
 		v,
@@ -353,7 +359,7 @@ func GetFieldParamsWithOptions(v interface{}, opts Options) ([]FieldParams, erro
 			)
 			return value != "" && (!isDefault || !opts.SetDefaultsForZeroValuesOnly || refField.IsZero()), nil
 		},
-		customOptions(opts),
+		opts,
 	)
 	if err != nil {
 		return nil, err
@@ -432,8 +438,11 @@ func doParseField(
 	}
 
 	if params.Init && isInvalidPtr(refField) {
-		refField.Set(reflect.New(refField.Type().Elem()))
-		refField = refField.Elem()
+		pointer := reflect.New(refField.Type().Elem())
+		if !opts.metadataOnly {
+			refField.Set(pointer)
+		}
+		refField = pointer.Elem()
 	}
 
 	if refField.Kind() == reflect.Struct {
@@ -542,7 +551,7 @@ func doParseSlice(ref reflect.Value, processField processFieldFn, opts Options) 
 			}
 		}
 
-		if result.Len() > 0 {
+		if !opts.metadataOnly && result.Len() > 0 {
 			if reflect.Pointer == ref.Kind() {
 				resultPtr := reflect.New(sliceType)
 				resultPtr.Elem().Set(result)
