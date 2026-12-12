@@ -874,10 +874,10 @@ func handleMap(field reflect.Value, value string, sf reflect.StructField, funcMa
 	return nil
 }
 
-// An envPrefix without a scalar key or default explicitly describes nested
-// fields, even when a parser is registered for the struct type.
+// A parent without a scalar key or default describes nested fields when
+// it has an envPrefix or field-name inference is disabled.
 func isScalarStructBinding(field reflect.StructField, opts Options) bool {
-	if _, hasPrefix := field.Tag.Lookup(opts.PrefixTagName); hasPrefix {
+	if _, hasPrefix := field.Tag.Lookup(opts.PrefixTagName); !opts.UseFieldNameByDefault || hasPrefix {
 		key, _ := parseKeyForOption(field.Tag.Get(opts.TagName))
 		if _, hasDefault := field.Tag.Lookup(opts.DefaultValueTagName); key == "" && !hasDefault {
 			return false

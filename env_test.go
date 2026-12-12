@@ -2609,3 +2609,39 @@ func TestTextUnmarshalerStructWithOnlyEnvPrefix(t *testing.T) {
 	isEqual(t, "value", cfg.Value.Host)
 	isEqual(t, "pointer", cfg.Pointer.Host)
 }
+
+func TestRegisteredScalarParserWithoutParentEnvKey(t *testing.T) {
+	type child struct {
+		Value string `env:"VALUE"`
+	}
+	cfg := struct {
+		Nested    child
+		NestedPtr *child
+		Default   child `envDefault:"fallback"`
+	}{NestedPtr: &child{Value: "old"}}
+	isNoErr(t, ParseWithOptions(&cfg, Options{
+		Environment: map[string]string{"VALUE": "new"},
+		FuncMap: map[reflect.Type]ParserFunc{
+			reflect.TypeOf(child{}): func(text string) (interface{}, error) {
+				return child{Value: "parsed:" + text}, nil
+			},
+		},
+	}))
+	isEqual(t, "new", cfg.Nested.Value)
+	isEqual(t, "new", cfg.NestedPtr.Value)
+	isEqual(t, "parsed:fallback", cfg.Default.Value)
+}
+
+func TestTextUnmarshalerWithoutParentEnvKey(t *testing.T) {
+	cfg := struct {
+		Nested    prefixTextConfig
+		NestedPtr *prefixTextConfig
+		Default   prefixTextConfig `envDefault:"fallback"`
+	}{NestedPtr: &prefixTextConfig{Host: "old"}}
+	isNoErr(t, ParseWithOptions(&cfg, Options{
+		Environment: map[string]string{"HOST": "new"},
+	}))
+	isEqual(t, "new", cfg.Nested.Host)
+	isEqual(t, "new", cfg.NestedPtr.Host)
+	isEqual(t, "parsed:fallback", cfg.Default.Host)
+}
