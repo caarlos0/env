@@ -11,7 +11,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -1562,16 +1561,14 @@ func TestFileBadFile(t *testing.T) {
 		SecretKey string `env:"SECRET_KEY,file"`
 	}
 
-	filename := "not-a-real-file"
+	filename := filepath.Join(t.TempDir(), "not-a-real-file")
 	t.Setenv("SECRET_KEY", filename)
 
-	oserr := "no such file or directory"
-	if runtime.GOOS == "windows" {
-		oserr = "The system cannot find the file specified."
-	}
+	_, readErr := os.ReadFile(filename)
+	isTrue(t, errors.Is(readErr, os.ErrNotExist))
 
 	err := Parse(&config{})
-	isErrorWithMessage(t, err, fmt.Sprintf("env: could not load content of file %q from variable SECRET_KEY: open %s: %s", filename, filename, oserr))
+	isErrorWithMessage(t, err, fmt.Sprintf("env: could not load content of file %q from variable SECRET_KEY: %v", filename, readErr))
 	isTrue(t, errors.Is(err, LoadFileContentError{}))
 }
 
