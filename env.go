@@ -409,7 +409,8 @@ func doParseField(
 	if !refField.CanSet() {
 		return nil
 	}
-	if refField.Kind() == reflect.Pointer && refField.Elem().Kind() == reflect.Struct && !refField.IsNil() {
+	if refField.Kind() == reflect.Pointer && refField.Elem().Kind() == reflect.Struct && !refField.IsNil() &&
+		!isScalarStructBinding(refTypeField, opts) {
 		return parseInternal(refField.Interface(), processField, optionsWithEnvPrefix(refTypeField, opts))
 	}
 	if refField.Kind() == reflect.Struct && refField.CanAddr() && refField.Type().Name() == "" {
@@ -436,7 +437,7 @@ func doParseField(
 		refField = refField.Elem()
 	}
 
-	if refField.Kind() == reflect.Struct {
+	if refField.Kind() == reflect.Struct && !isScalarStructBinding(refTypeField, opts) {
 		return doParse(refField, processField, optionsWithEnvPrefix(refTypeField, opts))
 	}
 
@@ -871,6 +872,35 @@ func handleMap(field reflect.Value, value string, sf reflect.StructField, funcMa
 
 	field.Set(result)
 	return nil
+}
+
+// A parent without a scalar key or default describes nested fields when
+// it has an envPrefix or field-name inference is disabled.
+func isScalarStructBinding(field reflect.StructField, opts Options) bool {
+	if _, hasPrefix := field.Tag.Lookup(opts.PrefixTagName); !opts.UseFieldNameByDefault || hasPrefix {
+		key, _ := parseKeyForOption(field.Tag.Get(opts.TagName))
+		if _, hasDefault := field.Tag.Lookup(opts.DefaultValueTagName); key == "" && !hasDefault {
+			return false
+		}
+	}
+	return isScalarType(field.Type, opts.FuncMap)
+}
+
+// isScalarType reports whether t is parsed as a whole instead of recursing
+// into its fields. Types with a registered parser or a TextUnmarshaler
+// implementation are scalars, even when they are structs such as url.URL.
+func isScalarType(t reflect.Type, funcMap map[reflect.Type]ParserFunc) bool {
+	if t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+
+	if _, ok := funcMap[t]; ok {
+		return true
+	}
+
+	textUnmarshaler := reflect.TypeOf((*encoding.TextUnmarshaler)(nil)).Elem()
+
+	return t.Implements(textUnmarshaler) || reflect.PointerTo(t).Implements(textUnmarshaler)
 }
 
 func asTextUnmarshaler(field reflect.Value) encoding.TextUnmarshaler {
