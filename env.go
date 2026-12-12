@@ -410,7 +410,7 @@ func doParseField(
 		return nil
 	}
 	if refField.Kind() == reflect.Pointer && refField.Elem().Kind() == reflect.Struct && !refField.IsNil() &&
-		!isScalarType(refField.Type(), opts.FuncMap) {
+		!isScalarStructBinding(refTypeField, opts) {
 		return parseInternal(refField.Interface(), processField, optionsWithEnvPrefix(refTypeField, opts))
 	}
 	if refField.Kind() == reflect.Struct && refField.CanAddr() && refField.Type().Name() == "" {
@@ -437,7 +437,7 @@ func doParseField(
 		refField = refField.Elem()
 	}
 
-	if refField.Kind() == reflect.Struct && !isScalarType(refField.Type(), opts.FuncMap) {
+	if refField.Kind() == reflect.Struct && !isScalarStructBinding(refTypeField, opts) {
 		return doParse(refField, processField, optionsWithEnvPrefix(refTypeField, opts))
 	}
 
@@ -872,6 +872,18 @@ func handleMap(field reflect.Value, value string, sf reflect.StructField, funcMa
 
 	field.Set(result)
 	return nil
+}
+
+// An envPrefix without a scalar key or default explicitly describes nested
+// fields, even when a parser is registered for the struct type.
+func isScalarStructBinding(field reflect.StructField, opts Options) bool {
+	if _, hasPrefix := field.Tag.Lookup(opts.PrefixTagName); hasPrefix {
+		key, _ := parseKeyForOption(field.Tag.Get(opts.TagName))
+		if _, hasDefault := field.Tag.Lookup(opts.DefaultValueTagName); key == "" && !hasDefault {
+			return false
+		}
+	}
+	return isScalarType(field.Type, opts.FuncMap)
 }
 
 // isScalarType reports whether t is parsed as a whole instead of recursing

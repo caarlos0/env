@@ -1803,19 +1803,24 @@ func TestNoEnvKey(t *testing.T) {
 }
 
 func TestUseFieldNameByDefaultDoesNotRecurseIntoTextUnmarshaler(t *testing.T) {
-	type Config struct {
-		URL url.URL
+	cfg := struct {
+		URL    url.URL
+		URLPtr *url.URL
+	}{
+		URL:    url.URL{Scheme: "https", Host: "old.example"},
+		URLPtr: &url.URL{Scheme: "https", Host: "old.example"},
 	}
-	var cfg Config
 	isNoErr(t, ParseWithOptions(&cfg, Options{
 		UseFieldNameByDefault: true,
 		Environment: map[string]string{
-			"URL":  "http://example.com/a/b",
-			"PATH": "/usr/bin",
-			"HOST": "evil",
+			"URL":     "http://example.com/a/b",
+			"URL_PTR": "http://example.org/c/d",
+			"PATH":    "/usr/bin",
+			"HOST":    "evil",
 		},
 	}))
 	isEqual(t, "http://example.com/a/b", cfg.URL.String())
+	isEqual(t, "http://example.org/c/d", cfg.URLPtr.String())
 }
 
 func TestToEnv(t *testing.T) {
@@ -2544,4 +2549,63 @@ func TestEnvBleed(t *testing.T) {
 		isNoErr(t, ParseWithOptions(&cfg, Options{Environment: map[string]string{"BAR": "202"}}))
 		isEqual(t, "", cfg.Foo)
 	})
+}
+
+func TestScalarStructWithOnlyEnvPrefix(t *testing.T) {
+	type serviceConfig struct {
+		Host string `env:"HOST"`
+	}
+	cfg := struct {
+		Value     serviceConfig  `envPrefix:"VALUE_"`
+		Pointer   *serviceConfig `envPrefix:"POINTER_"`
+		Scalar    serviceConfig  `env:"SCALAR" envPrefix:"SCALAR_"`
+		ScalarPtr *serviceConfig `env:"SCALAR_PTR" envPrefix:"SCALAR_PTR_"`
+	}{
+		Pointer:   &serviceConfig{Host: "old"},
+		ScalarPtr: &serviceConfig{Host: "old"},
+	}
+	opts := Options{
+		Environment: map[string]string{
+			"VALUE_HOST":   "value",
+			"POINTER_HOST": "pointer",
+			"SCALAR":       "scalar",
+			"SCALAR_PTR":   "scalar pointer",
+		},
+		FuncMap: map[reflect.Type]ParserFunc{
+			reflect.TypeOf(serviceConfig{}): func(value string) (interface{}, error) {
+				return serviceConfig{Host: "parsed:" + value}, nil
+			},
+		},
+	}
+	isNoErr(t, ParseWithOptions(&cfg, opts))
+	isEqual(t, "value", cfg.Value.Host)
+	isEqual(t, "pointer", cfg.Pointer.Host)
+	isEqual(t, "parsed:scalar", cfg.Scalar.Host)
+	isEqual(t, "parsed:scalar pointer", cfg.ScalarPtr.Host)
+}
+
+type prefixTextConfig struct {
+	Host string `env:"HOST"`
+}
+
+func (c *prefixTextConfig) UnmarshalText(text []byte) error {
+	c.Host = "parsed:" + string(text)
+	return nil
+}
+
+func TestTextUnmarshalerStructWithOnlyEnvPrefix(t *testing.T) {
+	cfg := struct {
+		Value   prefixTextConfig  `envPrefix:"VALUE_"`
+		Pointer *prefixTextConfig `envPrefix:"POINTER_"`
+	}{
+		Pointer: &prefixTextConfig{Host: "old"},
+	}
+	isNoErr(t, ParseWithOptions(&cfg, Options{
+		Environment: map[string]string{
+			"VALUE_HOST":   "value",
+			"POINTER_HOST": "pointer",
+		},
+	}))
+	isEqual(t, "value", cfg.Value.Host)
+	isEqual(t, "pointer", cfg.Pointer.Host)
 }
