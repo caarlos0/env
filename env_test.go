@@ -1471,6 +1471,8 @@ func TestParseInvalidURL(t *testing.T) {
 	err := Parse(&config{})
 	isErrorWithMessage(t, err, `env: parse error on field "ExampleURL" of type "url.URL": unable to parse URL: parse "nope://s s/": invalid character " " in host name`)
 	isTrue(t, errors.Is(err, ParseError{}))
+	var urlErr *url.Error
+	isTrue(t, errors.As(err, &urlErr))
 }
 
 func TestIgnoresUnexported(t *testing.T) {
@@ -1573,6 +1575,7 @@ func TestFileBadFile(t *testing.T) {
 	err := Parse(&config{})
 	isErrorWithMessage(t, err, fmt.Sprintf("env: could not load content of file %q from variable SECRET_KEY: open %s: %s", filename, filename, oserr))
 	isTrue(t, errors.Is(err, LoadFileContentError{}))
+	isTrue(t, errors.Is(err, os.ErrNotExist))
 }
 
 func TestFileWithDefault(t *testing.T) {
