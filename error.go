@@ -71,6 +71,11 @@ func (e ParseError) Error() string {
 	return fmt.Sprintf("parse error on field %q of type %q: %v", e.Name, e.Type, e.Err)
 }
 
+// Unwrap returns the underlying error.
+func (e ParseError) Unwrap() error {
+	return e.Err
+}
+
 // NotStructPtrError occurs when pass something that is not a pointer to a struct to Parse.
 type NotStructPtrError struct{}
 
@@ -158,6 +163,11 @@ func (e LoadFileContentError) Error() string {
 	return fmt.Sprintf("could not load content of file %q from variable %s: %v", e.Filename, e.Key, e.Err)
 }
 
+// Unwrap returns the underlying error.
+func (e LoadFileContentError) Unwrap() error {
+	return e.Err
+}
+
 // ParseValueError occurs when it's impossible to convert value using given parser.
 type ParseValueError struct {
 	Msg string
@@ -170,4 +180,9 @@ func newParseValueError(message string, err error) error {
 
 func (e ParseValueError) Error() string {
 	return fmt.Sprintf("%s: %v", e.Msg, e.Err)
+}
+
+// Unwrap returns the underlying error.
+func (e ParseValueError) Unwrap() error {
+	return e.Err
 }
