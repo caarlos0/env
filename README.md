@@ -142,6 +142,12 @@ There are a few options available in the functions that end with `WithOptions`:
 - `UseFieldNameByDefault`: defines whether or not `env` should use the field name by default if the `env` key is missing
 - `FuncMap`: custom parse functions for custom types
 
+Existing entries in a slice of structs, including a pointer to such a slice,
+are parsed even when no environment variable matches the slice prefix. A
+pre-filled field does not satisfy `,required` or `RequiredIfNoDef`, which
+check the environment and configured defaults. An `envDefault` can replace a
+pre-filled value unless `SetDefaultsForZeroValuesOnly` is enabled.
+
 ### Documentation and examples
 
 Examples are live in [pkg.go.dev](https://pkg.go.dev/github.com/caarlos0/env/v11),
