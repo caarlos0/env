@@ -754,7 +754,17 @@ func set(field reflect.Value, sf reflect.StructField, value string, funcMap map[
 			return newParseError(sf, err)
 		}
 
-		fieldee.Set(reflect.ValueOf(val))
+		result := reflect.ValueOf(val)
+		switch {
+		case result.IsValid() && result.Type().AssignableTo(typee):
+			fieldee.Set(result)
+		case result.IsValid() && result.CanConvert(typee):
+			fieldee.Set(result.Convert(typee))
+		default:
+			return newParseError(sf, fmt.Errorf(
+				"custom parser returned %T, expected a value convertible to %v", val, typee,
+			))
+		}
 		return nil
 	}
 
