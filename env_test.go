@@ -1300,6 +1300,61 @@ func TestCustomParserBasicType(t *testing.T) {
 	isEqual(t, exp, cfg.Const)
 }
 
+func TestCustomParserConvertibleResult(t *testing.T) {
+	type interval time.Duration
+	var cfg struct {
+		Delay   interval   `env:"DELAY"`
+		Timeout *interval  `env:"TIMEOUT"`
+		Backoff []interval `env:"BACKOFF"`
+	}
+
+	err := ParseWithOptions(&cfg, Options{
+		Environment: map[string]string{"DELAY": "2s", "TIMEOUT": "5s", "BACKOFF": "3s,4s"},
+		FuncMap: map[reflect.Type]ParserFunc{
+			reflect.TypeFor[interval](): func(value string) (interface{}, error) {
+				return time.ParseDuration(value)
+			},
+		},
+	})
+	isNoErr(t, err)
+	isEqual(t, interval(2*time.Second), cfg.Delay)
+	isEqual(t, new(interval(5*time.Second)), cfg.Timeout)
+	isEqual(t, []interval{interval(3 * time.Second), interval(4 * time.Second)}, cfg.Backoff)
+}
+
+func TestCustomParserIncompatibleResult(t *testing.T) {
+	for _, tt := range []struct {
+		name  string
+		value interface{}
+	}{
+		{name: "unconvertible", value: []int{1}},
+		{name: "nil", value: nil},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			var cfg struct {
+				Number int `env:"NUMBER"`
+			}
+			cfg.Number = 7
+
+			err := ParseWithOptions(&cfg, Options{
+				Environment: map[string]string{"NUMBER": "1"},
+				FuncMap: map[reflect.Type]ParserFunc{
+					reflect.TypeFor[int](): func(string) (interface{}, error) {
+						return tt.value, nil
+					},
+				},
+			})
+
+			isErrorWithMessage(t, err, fmt.Sprintf(
+				"env: parse error on field %q of type %q: custom parser returned %T, expected a value convertible to int",
+				"Number", "int", tt.value,
+			))
+			isTrue(t, errors.Is(err, ParseError{}))
+			isEqual(t, 7, cfg.Number)
+		})
+	}
+}
+
 func TestCustomParserUint64Alias(t *testing.T) {
 	type T uint64
 
