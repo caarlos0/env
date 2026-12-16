@@ -12,11 +12,12 @@ func TestInitialSliceEntriesWithoutEnvironment(t *testing.T) {
 	}
 	cfg := struct {
 		Servers []server `envPrefix:"SERVERS_"`
-	}{Servers: []server{{}}}
+	}{Servers: []server{{Name: "initial", Port: 9000}}}
 	opts := Options{Environment: map[string]string{}}
 
 	err := ParseWithOptions(&cfg, opts)
 	isErrorWithMessage(t, err, `env: required environment variable "SERVERS_0_NAME" is not set`)
+	isEqual(t, server{Name: "initial", Port: 8080}, cfg.Servers[0])
 
 	opts.Environment["SERVERS_0_NAME"] = "api"
 	isNoErr(t, ParseWithOptions(&cfg, opts))
@@ -27,14 +28,28 @@ func TestDefaultsInInitialSliceWithoutEnvironment(t *testing.T) {
 	type server struct {
 		Port int `env:"PORT" envDefault:"8080"`
 	}
-	servers := []server{{}, {Port: 9000}}
-	cfg := struct {
-		Servers *[]server `envPrefix:"SERVERS_"`
-	}{Servers: &servers}
-	opts := Options{Environment: map[string]string{}, SetDefaultsForZeroValuesOnly: true}
+	for _, test := range []struct {
+		name         string
+		zeroOnly     bool
+		existingPort int
+	}{
+		{name: "default replaces initialized value", existingPort: 8080},
+		{name: "zero-only default preserves initialized value", zeroOnly: true, existingPort: 9000},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			servers := []server{{}, {Port: 9000}}
+			cfg := struct {
+				Servers *[]server `envPrefix:"SERVERS_"`
+			}{Servers: &servers}
+			opts := Options{
+				Environment:                  map[string]string{},
+				SetDefaultsForZeroValuesOnly: test.zeroOnly,
+			}
 
-	isNoErr(t, ParseWithOptions(&cfg, opts))
-	isEqual(t, []server{{Port: 8080}, {Port: 9000}}, *cfg.Servers)
+			isNoErr(t, ParseWithOptions(&cfg, opts))
+			isEqual(t, []server{{Port: 8080}, {Port: test.existingPort}}, *cfg.Servers)
+		})
+	}
 }
 
 func TestSlicePointerPreservesInitialValues(t *testing.T) {
