@@ -1802,6 +1802,48 @@ func TestNoEnvKey(t *testing.T) {
 	isEqual(t, "", cfg.bar)
 }
 
+func TestNoEnvKeyNestedStruct(t *testing.T) {
+	type User struct {
+		Name string
+	}
+	type Config struct {
+		User    User  `envPrefix:"APP_USER_"`
+		Admin   *User `envPrefix:"APP_ADMIN_"`
+		Partner User
+		Guest   *User
+	}
+	env := map[string]string{
+		"GUEST":          "frank",
+		"USER":           "alice",
+		"ADMIN":          "root",
+		"PARTNER":        "carol",
+		"APP_USER_NAME":  "bob",
+		"APP_ADMIN_NAME": "dave",
+		"NAME":           "erin",
+	}
+
+	var cfg Config
+	cfg.Admin = &User{}
+	isNoErr(t, ParseWithOptions(&cfg, Options{UseFieldNameByDefault: true, Environment: env}))
+	isEqual(t, "bob", cfg.User.Name)
+	isEqual(t, "dave", cfg.Admin.Name)
+	isEqual(t, "erin", cfg.Partner.Name)
+	isEqual(t, nil, cfg.Guest)
+
+	var req Config
+	req.Admin = &User{}
+	isNoErr(t, ParseWithOptions(&req, Options{
+		UseFieldNameByDefault: true,
+		RequiredIfNoDef:       true,
+		Environment: map[string]string{
+			"APP_USER_NAME":  "bob",
+			"APP_ADMIN_NAME": "dave",
+			"NAME":           "erin",
+		},
+	}))
+	isEqual(t, "bob", req.User.Name)
+}
+
 func TestToEnv(t *testing.T) {
 	for in, out := range map[string]string{
 		"Foo":          "FOO",

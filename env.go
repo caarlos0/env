@@ -599,6 +599,21 @@ func toEnvName(input string) string {
 	return string(output)
 }
 
+// isNestedStruct reports whether t is a struct, or a pointer to one, whose
+// fields are parsed individually rather than from a single value.
+func isNestedStruct(t reflect.Type, funcMap map[reflect.Type]ParserFunc) bool {
+	if t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	if t.Kind() != reflect.Struct {
+		return false
+	}
+	if _, ok := funcMap[t]; ok {
+		return false
+	}
+	return !reflect.PointerTo(t).Implements(reflect.TypeOf((*encoding.TextUnmarshaler)(nil)).Elem())
+}
+
 // FieldParams contains information about parsed field tags.
 type FieldParams struct {
 	OwnKey          string
@@ -616,7 +631,7 @@ type FieldParams struct {
 
 func parseFieldParams(field reflect.StructField, opts Options) (FieldParams, error) {
 	ownKey, tags := parseKeyForOption(field.Tag.Get(opts.TagName))
-	if ownKey == "" && opts.UseFieldNameByDefault {
+	if ownKey == "" && opts.UseFieldNameByDefault && !isNestedStruct(field.Type, opts.FuncMap) {
 		ownKey = toEnvName(field.Name)
 	}
 
