@@ -531,6 +531,7 @@ func doParseSlice(ref reflect.Value, processField processFieldFn, opts Options) 
 		if capacity = initialized; counter > initialized {
 			capacity = counter
 		}
+		var agrErr AggregateError
 		result := reflect.MakeSlice(sliceType, capacity, capacity)
 		for i := 0; i < capacity; i++ {
 			item := result.Index(i)
@@ -538,8 +539,16 @@ func doParseSlice(ref reflect.Value, processField processFieldFn, opts Options) 
 				item.Set(initial.Index(i))
 			}
 			if err := doParse(item, processField, optionsWithSliceEnvPrefix(opts, i)); err != nil {
-				return err
+				if val, ok := err.(AggregateError); ok {
+					agrErr.Errors = append(agrErr.Errors, val.Errors...)
+				} else {
+					agrErr.Errors = append(agrErr.Errors, err)
+				}
 			}
+		}
+
+		if len(agrErr.Errors) > 0 {
+			return agrErr
 		}
 
 		if result.Len() > 0 {

@@ -2529,3 +2529,30 @@ func TestEnvBleed(t *testing.T) {
 		isEqual(t, "", cfg.Foo)
 	})
 }
+
+func TestSliceOfStructsReportsErrorsFromEveryItem(t *testing.T) {
+	type server struct {
+		Host string `env:"HOST,required"`
+		Port int    `env:"PORT"`
+	}
+	type config struct {
+		Servers []server `envPrefix:"SERVER"`
+	}
+
+	var cfg config
+	err := ParseWithOptions(&cfg, Options{Environment: map[string]string{
+		"SERVER_0_PORT": "80",
+		"SERVER_1_HOST": "example.com",
+		"SERVER_1_PORT": "nope",
+		"SERVER_2_PORT": "443",
+	}})
+
+	isErrorWithMessage(
+		t,
+		err,
+		`env: required environment variable "SERVER_0_HOST" is not set; `+
+			`parse error on field "Port" of type "int": strconv.ParseInt: parsing "nope": invalid syntax; `+
+			`required environment variable "SERVER_2_HOST" is not set`,
+	)
+	isEqual(t, 0, len(cfg.Servers))
+}
