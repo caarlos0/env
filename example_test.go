@@ -135,9 +135,9 @@ func ExampleParse_expand() {
 	// Output: {Expand1:HELLO_HI Expand2:ABC_HELLO_HI}
 }
 
-// You can automatically initialize `nil` pointers regardless of if a variable
-// is set for them or not.
-// This behavior can be enabled by using the `init` tag option.
+// A nil pointer to a nested struct is skipped, even when an environment
+// variable for one of its fields is set. Use the init tag option to allocate
+// the struct and parse its fields.
 func ExampleParse_init() {
 	type Inner struct {
 		A string `env:"OLA" envDefault:"HI"`
@@ -146,12 +146,17 @@ func ExampleParse_init() {
 		NilInner  *Inner
 		InitInner *Inner `env:",init"`
 	}
-	var cfg Config
-	if err := Parse(&cfg); err != nil {
-		fmt.Println(err)
+	for _, vars := range []map[string]string{{}, {"OLA": "HELLO"}} {
+		var cfg Config
+		if err := ParseWithOptions(&cfg, Options{Environment: vars}); err != nil {
+			fmt.Println(err)
+			return
+		}
+		fmt.Println(cfg.NilInner, cfg.InitInner)
 	}
-	fmt.Print(cfg.NilInner, cfg.InitInner)
-	// Output: <nil> &{HI}
+	// Output:
+	// <nil> &{HI}
+	// <nil> &{HELLO}
 }
 
 // You can define the default value for a field by either using the
