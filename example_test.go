@@ -456,41 +456,59 @@ func ExampleParse_errorHandling() {
 	// {Username:admin Password:}
 }
 
-// You can avoid setting defaults for non zero values
-// This could be useful for loading data from config file first
-// and then filling the rest from env
+// Keep non-zero config values unless the environment supplies a non-empty
+// value after expansion. Zero values such as false can still use envDefault.
 func Example_setDefaultsForZeroValuesOnly() {
 	type Config struct {
-		Username string `env:"USERNAME" envDefault:"admin"`
-		Password string `env:"PASSWORD" envDefault:"qwerty"`
+		Host string `env:"HOST,expand" envDefault:"localhost"`
+		TLS  bool   `env:"TLS" envDefault:"true"`
 	}
 
-	cfg := Config{
-		Username: "root",
+	for _, environment := range []map[string]string{
+		{},
+		{"HOST": ""},
+		{"HOST": "$MISSING"},
+		{"HOST": "env.example"},
+	} {
+		cfg := Config{Host: "config.example", TLS: false}
+		if err := ParseWithOptions(&cfg, Options{
+			Environment:                  environment,
+			SetDefaultsForZeroValuesOnly: true,
+		}); err != nil {
+			fmt.Println(err)
+			return
+		}
+		fmt.Printf("%s (TLS: %t)\n", cfg.Host, cfg.TLS)
 	}
 
-	if err := ParseWithOptions(&cfg, Options{
-		Environment:                  map[string]string{},
-		SetDefaultsForZeroValuesOnly: true,
-	}); err != nil {
+	// Output:
+	// config.example (TLS: true)
+	// config.example (TLS: true)
+	// config.example (TLS: true)
+	// env.example (TLS: true)
+}
+
+// An environment variable that is set but empty falls back to envDefault.
+//
+// Neither `required` nor `notEmpty` guards against this: `required` is already
+// satisfied by the default, and `notEmpty` only sees the value after the
+// default was applied.
+func Example_parseEmptyEnvFallsBackToDefault() {
+	type Config struct {
+		Foo string `env:"EMPTY_FOO" envDefault:"fallback"`
+		Bar string `env:"EMPTY_BAR,notEmpty" envDefault:"fallback"`
+		Baz string `env:"EMPTY_BAZ,required" envDefault:"fallback"`
+	}
+
+	os.Setenv("EMPTY_FOO", "")
+	os.Setenv("EMPTY_BAR", "")
+	os.Setenv("EMPTY_BAZ", "")
+
+	cfg, err := ParseAs[Config]()
+	if err != nil {
 		fmt.Println(err)
 	}
 
 	fmt.Printf("%+v", cfg)
-	// Without SetDefaultsForZeroValuesOnly, the username would have been 'admin'.
-	// Output: {Username:root Password:qwerty}
-}
-
-// An environment variable that is set but empty falls back to envDefault.
-func Example_parseEmptyEnvFallsBackToDefault() {
-	type Config struct {
-		Foo string `env:"FOO" envDefault:"fallback"`
-	}
-
-	os.Setenv("FOO", "")
-
-	cfg, _ := ParseAs[Config]()
-
-	fmt.Println(cfg.Foo)
-	// Output: fallback
+	// Output: {Foo:fallback Bar:fallback Baz:fallback}
 }

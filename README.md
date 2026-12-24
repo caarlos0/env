@@ -9,6 +9,11 @@
 go get github.com/caarlos0/env/v11
 ```
 
+###### Supported Go versions
+
+`env` supports the two latest major Go releases, following the
+[Go release policy](https://go.dev/doc/devel/release#policy).
+
 ###### Getting started
 
 ```go
@@ -55,6 +60,12 @@ You can see the full documentation and list of examples at [pkg.go.dev](https://
 > `envDefault` value, if any. Neither `required` nor `notEmpty` guard against
 > this: `required` is satisfied by the default, while `notEmpty` only sees the
 > value after the default has been applied.
+>
+> With an `envDefault` in place, `env` cannot tell a variable that is set to an
+> empty value from one that is not set at all. If that difference matters for a
+> field, leave out the `envDefault`: `notEmpty` then rejects the empty value,
+> and `os.LookupEnv` lets you apply a fallback only when the variable is really
+> unset.
 
 ### Functions
 
@@ -125,6 +136,7 @@ There are a few options available in the functions that end with `WithOptions`:
 - `PrefixTagName`: specifies another prefix tag name to use rather than the default `envPrefix`
 - `DefaultValueTagName`: specifies another default tag name to use rather than the default `envDefault`
 - `RequiredIfNoDef`: set all `env` fields as required if they do not declare `envDefault`
+- `SetDefaultsForZeroValuesOnly`: apply `envDefault` only to fields with their Go zero value (such as `false` or `0`). A non-zero field keeps its value unless the environment provides a value that is non-empty after expansion, if enabled.
 - `OnSet`: allows to hook into the `env` parsing and do something when a value is set
 - `Prefix`: prefix to be used in all environment variables
 - `UseFieldNameByDefault`: defines whether or not `env` should use the field name by default if the `env` key is missing
