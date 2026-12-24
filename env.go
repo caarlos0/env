@@ -25,6 +25,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 )
 
 var defaultBuiltInParsers = map[reflect.Kind]ParserFunc{ //nolint:gochecknoglobals
@@ -581,6 +582,12 @@ func setField(
 const underscore rune = '_'
 
 func toEnvName(input string) string {
+	return buildEnvName(input, true)
+}
+
+// legacyEnvName is the conversion from before the trailing-capital and
+// multibyte fixes, so an existing variable is still read.
+func legacyEnvName(input string) string {
 	var output []rune
 	for i, c := range input {
 		if c == underscore {
@@ -599,10 +606,37 @@ func toEnvName(input string) string {
 	return string(output)
 }
 
+func buildEnvName(input string, splitTrailingCapital bool) string {
+	var output []rune
+	for i, c := range input {
+		if c == underscore {
+			continue
+		}
+		if len(output) > 0 && unicode.IsUpper(c) {
+			prev, _ := utf8.DecodeLastRuneInString(input[:i])
+			prevLower := i > 0 && unicode.IsLower(prev)
+			// i is a byte offset. Step over this rune before the lookahead,
+			// or a multibyte capital hides the following letter.
+			next := i + utf8.RuneLen(c)
+			if next < len(input) {
+				peek, _ := utf8.DecodeRuneInString(input[next:])
+				if unicode.IsLower(peek) || prevLower {
+					output = append(output, underscore)
+				}
+			} else if splitTrailingCapital && prevLower {
+				output = append(output, underscore)
+			}
+		}
+		output = append(output, unicode.ToUpper(c))
+	}
+	return string(output)
+}
+
 // FieldParams contains information about parsed field tags.
 type FieldParams struct {
 	OwnKey          string
 	Key             string
+	LegacyKey       string
 	DefaultValue    string
 	HasDefaultValue bool
 	Required        bool
@@ -616,8 +650,12 @@ type FieldParams struct {
 
 func parseFieldParams(field reflect.StructField, opts Options) (FieldParams, error) {
 	ownKey, tags := parseKeyForOption(field.Tag.Get(opts.TagName))
+	legacyKey := ""
 	if ownKey == "" && opts.UseFieldNameByDefault {
 		ownKey = toEnvName(field.Name)
+		if old := legacyEnvName(field.Name); old != ownKey {
+			legacyKey = opts.Prefix + old
+		}
 	}
 
 	defaultValue, hasDefaultValue := field.Tag.Lookup(opts.DefaultValueTagName)
@@ -625,6 +663,7 @@ func parseFieldParams(field reflect.StructField, opts Options) (FieldParams, err
 	result := FieldParams{
 		OwnKey:          ownKey,
 		Key:             opts.Prefix + ownKey,
+		LegacyKey:       legacyKey,
 		Required:        opts.RequiredIfNoDef && !hasDefaultValue,
 		DefaultValue:    defaultValue,
 		HasDefaultValue: hasDefaultValue,
@@ -659,13 +698,23 @@ func parseFieldParams(field reflect.StructField, opts Options) (FieldParams, err
 
 func get(fieldParams FieldParams, opts Options) (val string, isDefault bool, err error) {
 	var exists bool
+	selectedKey := fieldParams.Key
 
-	val, exists, isDefault = getOr(
-		fieldParams.Key,
-		fieldParams.DefaultValue,
-		fieldParams.HasDefaultValue,
-		opts.Environment,
-	)
+	// Read the corrected key, then the previous inferred key, and only then
+	// the default. An empty corrected key stays empty until the default.
+	// If both keys are set, the corrected key wins.
+	val, exists = lookupEnv(fieldParams.Key, opts.Environment)
+	if !exists && fieldParams.LegacyKey != "" {
+		if legacy, legacyExists := lookupEnv(fieldParams.LegacyKey, opts.Environment); legacyExists {
+			val, exists = legacy, true
+			selectedKey = fieldParams.LegacyKey
+		}
+	}
+	if (!exists || val == "") && fieldParams.HasDefaultValue {
+		val = fieldParams.DefaultValue
+		exists = true
+		isDefault = true
+	}
 
 	if fieldParams.Expand {
 		visiting := map[string]bool{}
@@ -678,9 +727,14 @@ func get(fieldParams FieldParams, opts Options) (val string, isDefault bool, err
 	}
 
 	opts.rawEnvVars[fieldParams.Key] = val
+	// Expansion still names the previous inferred key, MYA, so the resolved
+	// value has to be stored under that name as well.
+	if fieldParams.LegacyKey != "" {
+		opts.rawEnvVars[fieldParams.LegacyKey] = val
+	}
 
 	if fieldParams.Unset {
-		defer os.Unsetenv(fieldParams.Key)
+		defer os.Unsetenv(selectedKey)
 	}
 
 	if fieldParams.Required && !exists && fieldParams.OwnKey != "" {
@@ -716,6 +770,14 @@ func parseKeyForOption(key string) (string, []string) {
 func getFromFile(filename string) (value string, err error) {
 	b, err := os.ReadFile(filename)
 	return string(b), err
+}
+
+func lookupEnv(key string, envs map[string]string) (string, bool) {
+	if key == "" {
+		return "", false
+	}
+	val, exists := envs[key]
+	return val, exists
 }
 
 func getOr(key, defaultValue string, defExists bool, envs map[string]string) (val string, exists, isDefault bool) {

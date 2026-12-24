@@ -1802,6 +1802,130 @@ func TestNoEnvKey(t *testing.T) {
 	isEqual(t, "", cfg.bar)
 }
 
+func TestUseFieldNameTrailingCapital(t *testing.T) {
+	type Config struct {
+		MyA string
+	}
+	var cfg Config
+	isNoErr(t, ParseWithOptions(&cfg, Options{
+		UseFieldNameByDefault: true,
+		Environment: map[string]string{
+			"MY_A": "set",
+		},
+	}))
+	isEqual(t, "set", cfg.MyA)
+}
+
+func TestUseFieldNameLegacyTrailingCapital(t *testing.T) {
+	type Config struct {
+		MyA string
+	}
+	var legacy Config
+	isNoErr(t, ParseWithOptions(&legacy, Options{
+		UseFieldNameByDefault: true,
+		Environment: map[string]string{
+			"MYA": "old",
+		},
+	}))
+	isEqual(t, "MYA", legacyEnvName("MyA"))
+	isEqual(t, "MY_A", toEnvName("MyA"))
+	isEqual(t, "old", legacy.MyA)
+
+	var both Config
+	isNoErr(t, ParseWithOptions(&both, Options{
+		UseFieldNameByDefault: true,
+		Environment: map[string]string{
+			"MYA":  "old",
+			"MY_A": "new",
+		},
+	}))
+	isEqual(t, "new", both.MyA)
+}
+
+func TestUseFieldNameLegacyUnset(t *testing.T) {
+	type Config struct {
+		MyA string `env:",unset"`
+	}
+	os.Unsetenv("MY_A")
+	t.Setenv("MYA", "secret")
+
+	var cfg Config
+	isNoErr(t, ParseWithOptions(&cfg, Options{UseFieldNameByDefault: true}))
+	isEqual(t, "secret", cfg.MyA)
+	_, exists := os.LookupEnv("MYA")
+	isEqual(t, false, exists)
+}
+
+func TestUseFieldNameLegacyBeforeDefault(t *testing.T) {
+	type Config struct {
+		MyA string `envDefault:"default"`
+		AЖa string `envDefault:"default"`
+	}
+	isEqual(t, "AЖA", legacyEnvName("AЖa"))
+	isEqual(t, "A_ЖA", toEnvName("AЖa"))
+
+	var cfg Config
+	isNoErr(t, ParseWithOptions(&cfg, Options{
+		UseFieldNameByDefault: true,
+		Environment: map[string]string{
+			"MYA": "old",
+			"AЖA": "old",
+		},
+	}))
+	isEqual(t, "old", cfg.MyA)
+	isEqual(t, "old", cfg.AЖa)
+}
+
+func TestUseFieldNameLegacyDefaultExpansion(t *testing.T) {
+	type Config struct {
+		MyA   string `envDefault:"default"`
+		Other string `env:"OTHER,expand" envDefault:"$MYA"`
+	}
+	var cfg Config
+	isNoErr(t, ParseWithOptions(&cfg, Options{
+		UseFieldNameByDefault: true,
+		Environment:           map[string]string{},
+	}))
+	isEqual(t, "default", cfg.MyA)
+	isEqual(t, "default", cfg.Other)
+
+	var empty Config
+	isNoErr(t, ParseWithOptions(&empty, Options{
+		UseFieldNameByDefault: true,
+		Environment:           map[string]string{"MYA": ""},
+	}))
+	isEqual(t, "default", empty.MyA)
+	isEqual(t, "default", empty.Other)
+}
+
+func TestUseFieldNameUnicodeCapital(t *testing.T) {
+	type Config struct {
+		ƵB string
+	}
+	var cfg Config
+	isNoErr(t, ParseWithOptions(&cfg, Options{
+		UseFieldNameByDefault: true,
+		Environment: map[string]string{
+			"ƵB": "set",
+		},
+	}))
+	isEqual(t, "set", cfg.ƵB)
+}
+
+func TestUseFieldNameUnicodeLookahead(t *testing.T) {
+	type Config struct {
+		AƵa string
+	}
+	var cfg Config
+	isNoErr(t, ParseWithOptions(&cfg, Options{
+		UseFieldNameByDefault: true,
+		Environment: map[string]string{
+			"A_ƵA": "set",
+		},
+	}))
+	isEqual(t, "set", cfg.AƵa)
+}
+
 func TestToEnv(t *testing.T) {
 	for in, out := range map[string]string{
 		"Foo":          "FOO",
@@ -1815,6 +1939,12 @@ func TestToEnv(t *testing.T) {
 		"SSHPort":      "SSH_PORT",
 		"_SSH___Port_": "SSH_PORT",
 		"_PortHTTP":    "PORT_HTTP",
+		"MyA":          "MY_A",
+		"ƵB":           "ƵB",
+		"AƵa":          "A_ƵA",
+		"BƵa":          "B_ƵA",
+		"FooB":         "FOO_B",
+		"AbC":          "AB_C",
 	} {
 		t.Run(in, func(t *testing.T) {
 			isEqual(t, out, toEnvName(in))
