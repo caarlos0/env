@@ -622,9 +622,14 @@ func parseFieldParams(field reflect.StructField, opts Options) (FieldParams, err
 
 	defaultValue, hasDefaultValue := field.Tag.Lookup(opts.DefaultValueTagName)
 
+	var key string
+	if ownKey != "" {
+		key = opts.Prefix + ownKey
+	}
+
 	result := FieldParams{
 		OwnKey:          ownKey,
-		Key:             opts.Prefix + ownKey,
+		Key:             key,
 		Required:        opts.RequiredIfNoDef && !hasDefaultValue,
 		DefaultValue:    defaultValue,
 		HasDefaultValue: hasDefaultValue,
@@ -671,15 +676,17 @@ func get(fieldParams FieldParams, opts Options) (val string, isDefault bool, err
 		visiting := map[string]bool{}
 		// A reference to this field's own key is a cycle, unless an earlier
 		// field with the same key already cached a value to read.
-		if opts.rawEnvVars[fieldParams.Key] == "" {
+		if fieldParams.Key != "" && opts.rawEnvVars[fieldParams.Key] == "" {
 			visiting[fieldParams.Key] = true
 		}
 		val = opts.expand(val, visiting)
 	}
 
-	opts.rawEnvVars[fieldParams.Key] = val
+	if fieldParams.Key != "" {
+		opts.rawEnvVars[fieldParams.Key] = val
+	}
 
-	if fieldParams.Unset {
+	if fieldParams.Unset && fieldParams.Key != "" {
 		defer os.Unsetenv(fieldParams.Key)
 	}
 
@@ -719,11 +726,12 @@ func getFromFile(filename string) (value string, err error) {
 }
 
 func getOr(key, defaultValue string, defExists bool, envs map[string]string) (val string, exists, isDefault bool) {
-	value, exists := envs[key]
+	var value string
+	if key != "" {
+		value, exists = envs[key]
+	}
 	switch {
-	case (!exists || key == "") && defExists:
-		return defaultValue, true, true
-	case exists && value == "" && defExists:
+	case (!exists || value == "") && defExists:
 		return defaultValue, true, true
 	case !exists:
 		return "", false, false
