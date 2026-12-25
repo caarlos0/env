@@ -1780,6 +1780,149 @@ func TestComplePrefix(t *testing.T) {
 	isEqual(t, "blahhh", cfg.Blah)
 }
 
+func TestPrefixIgnoresFieldsWithoutKey(t *testing.T) {
+	t.Run("untagged_fields_in_envPrefix_struct", func(t *testing.T) {
+		type dbConfig struct {
+			Host   string `env:"_HOST"`
+			Note   string
+			Count  int
+			Client *http.Client
+		}
+		type config struct {
+			DB dbConfig `envPrefix:"DB"`
+		}
+
+		var cfg config
+		err := ParseWithOptions(&cfg, Options{
+			Environment: map[string]string{
+				"DB":      "postgres",
+				"DB_HOST": "localhost",
+			},
+		})
+		isNoErr(t, err)
+		isEqual(t, "localhost", cfg.DB.Host)
+		isEqual(t, "", cfg.DB.Note)
+		isEqual(t, 0, cfg.DB.Count)
+		isEqual(t, nil, cfg.DB.Client)
+	})
+
+	t.Run("untagged_fields_and_containers", func(t *testing.T) {
+		type item struct {
+			Name string `env:"NAME"`
+		}
+		type subConfig struct {
+			Port int `env:"PORT"`
+		}
+		type dbConfig struct {
+			Host   string `env:"_HOST"`
+			Note   string
+			Count  int
+			Client *http.Client
+		}
+		type config struct {
+			DB      dbConfig   `envPrefix:"_DB"`
+			Sub     subConfig  `envPrefix:"_SUB_"`
+			InitSub *subConfig `env:",init" envPrefix:"_INIT_"`
+			Items   []item     `envPrefix:"_ITEM_"`
+		}
+
+		var cfg config
+		err := ParseWithOptions(&cfg, Options{
+			Prefix: "APP",
+			Environment: map[string]string{
+				"APP":             "prod",
+				"APP_DB":          "postgres",
+				"APP_DB_HOST":     "localhost",
+				"APP_SUB_PORT":    "8080",
+				"APP_INIT_PORT":   "9090",
+				"APP_ITEM_0_NAME": "first",
+			},
+		})
+		isNoErr(t, err)
+		isEqual(t, "localhost", cfg.DB.Host)
+		isEqual(t, "", cfg.DB.Note)
+		isEqual(t, 0, cfg.DB.Count)
+		isEqual(t, nil, cfg.DB.Client)
+		isEqual(t, 8080, cfg.Sub.Port)
+		isEqual(t, &subConfig{Port: 9090}, cfg.InitSub)
+		isEqual(t, []item{{Name: "first"}}, cfg.Items)
+	})
+
+	t.Run("keyless_default_under_prefix", func(t *testing.T) {
+		type config struct {
+			Val      uint64 `env:"" envDefault:"33"`
+			Expanded string `env:",expand" envDefault:"${APP}-ok"`
+		}
+
+		var cfg config
+		err := ParseWithOptions(&cfg, Options{
+			Prefix:      "APP",
+			Environment: map[string]string{"APP": "not-a-number"},
+		})
+		isNoErr(t, err)
+		isEqual(t, uint64(33), cfg.Val)
+		isEqual(t, "not-a-number-ok", cfg.Expanded)
+	})
+
+	t.Run("untagged_field_preserves_expand_cache", func(t *testing.T) {
+		type config struct {
+			App string `env:"APP" envDefault:"default-app"`
+			Sub struct {
+				Note string
+			} `envPrefix:"APP"`
+			Expanded string `env:"EXPANDED,expand" envDefault:"${APP}-ok"`
+		}
+
+		var cfg config
+		isNoErr(t, ParseWithOptions(&cfg, Options{Environment: map[string]string{}}))
+		isEqual(t, "default-app-ok", cfg.Expanded)
+	})
+
+	t.Run("keyless_unset_does_not_unset_prefix", func(t *testing.T) {
+		t.Setenv("APP", "keep")
+		type config struct {
+			Val string `env:",unset"`
+		}
+
+		var cfg config
+		isNoErr(t, ParseWithOptions(&cfg, Options{Prefix: "APP"}))
+		isEqual(t, "", cfg.Val)
+		isEqual(t, "keep", os.Getenv("APP"))
+	})
+
+	t.Run("empty_env_key_ignored", func(t *testing.T) {
+		type config struct {
+			Note string
+			Host string `env:"HOST"`
+		}
+
+		var cfg config
+		err := ParseWithOptions(&cfg, Options{
+			Environment: map[string]string{"": "unexpected", "HOST": "localhost"},
+		})
+		isNoErr(t, err)
+		isEqual(t, "", cfg.Note)
+		isEqual(t, "localhost", cfg.Host)
+	})
+
+	t.Run("use_field_name_by_default_still_uses_prefix", func(t *testing.T) {
+		type config struct {
+			Host string
+			Port int `env:",notEmpty"`
+		}
+
+		var cfg config
+		err := ParseWithOptions(&cfg, Options{
+			Prefix:                "APP_",
+			UseFieldNameByDefault: true,
+			Environment:           map[string]string{"APP_HOST": "localhost", "APP_PORT": "8080"},
+		})
+		isNoErr(t, err)
+		isEqual(t, "localhost", cfg.Host)
+		isEqual(t, 8080, cfg.Port)
+	})
+}
+
 func TestNoEnvKey(t *testing.T) {
 	type Config struct {
 		Foo      string
