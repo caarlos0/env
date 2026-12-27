@@ -831,9 +831,14 @@ func handleMap(field reflect.Value, value string, sf reflect.StructField, funcMa
 	}
 
 	elemType := sf.Type.Elem()
+	elemParserType := elemType
 	elemParserFunc, ok := funcMap[elemType]
+	if !ok && elemType.Kind() == reflect.Pointer {
+		elemParserType = elemParserType.Elem()
+		elemParserFunc, ok = funcMap[elemParserType]
+	}
 	if !ok {
-		elemParserFunc, ok = defaultBuiltInParsers[elemType.Kind()]
+		elemParserFunc, ok = defaultBuiltInParsers[elemParserType.Kind()]
 		if !ok {
 			return newNoParserError(sf)
 		}
@@ -866,7 +871,13 @@ func handleMap(field reflect.Value, value string, sf reflect.StructField, funcMa
 			return newParseError(sf, err)
 		}
 
-		result.SetMapIndex(reflect.ValueOf(key).Convert(keyType), reflect.ValueOf(elem).Convert(elemType))
+		parsedElem := reflect.ValueOf(elem).Convert(elemParserType)
+		if elemParserType != elemType {
+			pointer := reflect.New(elemParserType)
+			pointer.Elem().Set(parsedElem)
+			parsedElem = pointer
+		}
+		result.SetMapIndex(reflect.ValueOf(key).Convert(keyType), parsedElem)
 	}
 
 	field.Set(result)
