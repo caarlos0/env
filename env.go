@@ -720,8 +720,8 @@ func get(fieldParams FieldParams, opts Options) (val string, isDefault bool, err
 		visiting := map[string]bool{}
 		// A reference to this field's own key is a cycle, unless an earlier
 		// field with the same key already cached a value to read.
-		if opts.rawEnvVars[fieldParams.Key] == "" {
-			visiting[fieldParams.Key] = true
+		if opts.rawEnvVars[selectedKey] == "" {
+			visiting[selectedKey] = true
 		}
 		val = opts.expand(val, visiting)
 	}

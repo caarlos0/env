@@ -1898,6 +1898,28 @@ func TestUseFieldNameLegacyDefaultExpansion(t *testing.T) {
 	isEqual(t, "default", empty.Other)
 }
 
+func TestUseFieldNameLegacyExpandCycle(t *testing.T) {
+	type Config struct {
+		MyA string `env:",expand"`
+	}
+	var self Config
+	isNoErr(t, ParseWithOptions(&self, Options{
+		UseFieldNameByDefault: true,
+		Environment:           map[string]string{"MYA": "a-${MYA}"},
+	}))
+	isEqual(t, "a-", self.MyA)
+
+	var chained Config
+	isNoErr(t, ParseWithOptions(&chained, Options{
+		UseFieldNameByDefault: true,
+		Environment: map[string]string{
+			"MYA":   "a-${OTHER}",
+			"OTHER": "b-${MYA}",
+		},
+	}))
+	isEqual(t, "a-b-", chained.MyA)
+}
+
 func TestUseFieldNameUnicodeCapital(t *testing.T) {
 	type Config struct {
 		ƵB string
