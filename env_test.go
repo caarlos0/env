@@ -2529,3 +2529,74 @@ func TestEnvBleed(t *testing.T) {
 		isEqual(t, "", cfg.Foo)
 	})
 }
+
+func TestSliceOfStructsReportsErrorsFromEveryItem(t *testing.T) {
+	type server struct {
+		Host string `env:"HOST,required"`
+		Port int    `env:"PORT"`
+	}
+	type config struct {
+		Servers []server `envPrefix:"SERVER"`
+	}
+
+	var cfg config
+	err := ParseWithOptions(&cfg, Options{Environment: map[string]string{
+		"SERVER_0_PORT": "80",
+		"SERVER_1_HOST": "example.com",
+		"SERVER_1_PORT": "nope",
+		"SERVER_2_PORT": "443",
+	}})
+
+	isErrorWithMessage(
+		t,
+		err,
+		`env: required environment variable "SERVER_0_HOST" is not set; `+
+			`parse error on field "Port" of type "int": strconv.ParseInt: parsing "nope": invalid syntax; `+
+			`required environment variable "SERVER_2_HOST" is not set`,
+	)
+	isEqual(t, 0, len(cfg.Servers))
+}
+
+// On error the slice itself is not replaced, so the values stored directly in
+// its entries are kept. Structs behind pointers are shared with the original
+// entries and are still updated, as they are for a pointer field outside a slice.
+func TestSliceOfStructsWithInitialValuesOnError(t *testing.T) {
+	type tls struct {
+		Timeout int `env:"TIMEOUT"`
+	}
+	type server struct {
+		Port int  `env:"PORT"`
+		TLS  *tls `envPrefix:"TLS_"`
+	}
+	type config struct {
+		Servers []server `envPrefix:"SERVER"`
+	}
+
+	for name, invalid := range map[string]string{
+		"first entry invalid": "SERVER_0_PORT",
+		"last entry invalid":  "SERVER_1_PORT",
+	} {
+		t.Run(name, func(t *testing.T) {
+			first, second := &tls{Timeout: 10}, &tls{Timeout: 20}
+			cfg := config{Servers: []server{{Port: 1, TLS: first}, {Port: 2, TLS: second}}}
+			environment := map[string]string{
+				"SERVER_0_PORT":        "3",
+				"SERVER_0_TLS_TIMEOUT": "80",
+				"SERVER_1_PORT":        "4",
+				"SERVER_1_TLS_TIMEOUT": "90",
+			}
+			environment[invalid] = "nope"
+
+			err := ParseWithOptions(&cfg, Options{Environment: environment})
+
+			isErrorWithMessage(t, err, `env: parse error on field "Port" of type "int": strconv.ParseInt: parsing "nope": invalid syntax`)
+			isEqual(t, 2, len(cfg.Servers))
+			isEqual(t, 1, cfg.Servers[0].Port)
+			isEqual(t, 2, cfg.Servers[1].Port)
+			isTrue(t, cfg.Servers[0].TLS == first)
+			isTrue(t, cfg.Servers[1].TLS == second)
+			isEqual(t, 80, first.Timeout)
+			isEqual(t, 90, second.Timeout)
+		})
+	}
+}
