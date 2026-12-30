@@ -189,8 +189,8 @@ func (opts *Options) expand(val string, visiting map[string]bool) string {
 		visiting[s] = true
 		defer delete(visiting, s)
 
-		raw := opts.rawEnvVars[s]
-		if raw == "" {
+		raw, ok := opts.rawEnvVars[s]
+		if !ok {
 			raw = opts.Environment[s]
 		}
 		return opts.expand(raw, visiting)
@@ -677,8 +677,6 @@ func get(fieldParams FieldParams, opts Options) (val string, isDefault bool, err
 		val = opts.expand(val, visiting)
 	}
 
-	opts.rawEnvVars[fieldParams.Key] = val
-
 	if fieldParams.Unset {
 		defer os.Unsetenv(fieldParams.Key)
 	}
@@ -698,6 +696,11 @@ func get(fieldParams FieldParams, opts Options) (val string, isDefault bool, err
 			return "", false, newLoadFileContentError(filename, fieldParams.Key, err)
 		}
 	}
+
+	// Cache the resolved value (file contents included) so that a later
+	// expand referencing this key sees what the field was set to, not
+	// the raw environment value such as a file path.
+	opts.rawEnvVars[fieldParams.Key] = val
 
 	if opts.OnSet != nil {
 		if fieldParams.OwnKey != "" {
