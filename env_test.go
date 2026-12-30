@@ -2529,3 +2529,45 @@ func TestEnvBleed(t *testing.T) {
 		isEqual(t, "", cfg.Foo)
 	})
 }
+
+func TestExpandReferencesFileContent(t *testing.T) {
+	type config struct {
+		Secret string `env:"SECRET,file"`
+		Copy   string `env:"COPY,expand"`
+	}
+
+	dir := t.TempDir()
+	file := filepath.Join(dir, "secret")
+	isNoErr(t, os.WriteFile(file, []byte("s3cret"), 0o660))
+
+	var cfg config
+	isNoErr(t, ParseWithOptions(&cfg, Options{
+		Environment: map[string]string{
+			"SECRET": file,
+			"COPY":   "${SECRET}",
+		},
+	}))
+	isEqual(t, "s3cret", cfg.Secret)
+	isEqual(t, "s3cret", cfg.Copy)
+}
+
+func TestExpandReferencesEmptyFileContent(t *testing.T) {
+	type config struct {
+		Secret string `env:"SECRET,file"`
+		Copy   string `env:"COPY,expand" envDefault:"fallback"`
+	}
+
+	dir := t.TempDir()
+	file := filepath.Join(dir, "secret")
+	isNoErr(t, os.WriteFile(file, nil, 0o660))
+
+	var cfg config
+	isNoErr(t, ParseWithOptions(&cfg, Options{
+		Environment: map[string]string{
+			"SECRET": file,
+			"COPY":   "x${SECRET}y",
+		},
+	}))
+	isEqual(t, "", cfg.Secret)
+	isEqual(t, "xy", cfg.Copy)
+}
