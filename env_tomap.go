@@ -5,11 +5,10 @@ package env
 import "strings"
 
 func toMap(env []string) map[string]string {
-	r := map[string]string{}
+	r := make(map[string]string, len(env))
 	for _, e := range env {
-		p := strings.SplitN(e, "=", 2)
-		if len(p) == 2 {
-			r[p[0]] = p[1]
+		if key, value, ok := strings.Cut(e, "="); ok {
+			r[key] = value
 		}
 	}
 	return r
