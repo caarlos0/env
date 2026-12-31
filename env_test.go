@@ -2529,3 +2529,70 @@ func TestEnvBleed(t *testing.T) {
 		isEqual(t, "", cfg.Foo)
 	})
 }
+
+func TestNilPointerUnchangedOnError(t *testing.T) {
+	t.Run("builtin parse error", func(t *testing.T) {
+		var cfg struct {
+			Port *int `env:"PORT"`
+		}
+		err := ParseWithOptions(&cfg, Options{Environment: map[string]string{"PORT": "invalid"}})
+		isTrue(t, errors.Is(err, ParseError{}))
+		if cfg.Port != nil {
+			t.Fatalf("expected Port to remain nil on parse error, got %v", *cfg.Port)
+		}
+	})
+
+	t.Run("funcmap parse error", func(t *testing.T) {
+		var cfg struct {
+			URL *url.URL `env:"URL"`
+		}
+		err := ParseWithOptions(&cfg, Options{Environment: map[string]string{"URL": "nope://s s/"}})
+		isTrue(t, errors.Is(err, ParseError{}))
+		if cfg.URL != nil {
+			t.Fatalf("expected URL to remain nil on parse error, got %v", *cfg.URL)
+		}
+	})
+
+	t.Run("text unmarshaler parse error", func(t *testing.T) {
+		var cfg struct {
+			When *time.Time `env:"WHEN"`
+		}
+		err := ParseWithOptions(&cfg, Options{Environment: map[string]string{"WHEN": "invalid"}})
+		isTrue(t, errors.Is(err, ParseError{}))
+		if cfg.When != nil {
+			t.Fatalf("expected When to remain nil on parse error, got %v", *cfg.When)
+		}
+	})
+
+	t.Run("no parser error", func(t *testing.T) {
+		type unsupported struct{}
+		var cfg struct {
+			Value *unsupported `env:"VALUE"`
+		}
+		err := ParseWithOptions(&cfg, Options{Environment: map[string]string{"VALUE": "anything"}})
+		isTrue(t, errors.Is(err, NoParserError{}))
+		if cfg.Value != nil {
+			t.Fatalf("expected Value to remain nil on no parser error, got %#v", cfg.Value)
+		}
+	})
+
+	t.Run("valid nil pointers are still initialized", func(t *testing.T) {
+		var cfg struct {
+			Port *int       `env:"PORT"`
+			URL  *url.URL   `env:"URL"`
+			When *time.Time `env:"WHEN"`
+		}
+		wantTime := time.Date(2025, 1, 2, 3, 4, 5, 0, time.UTC)
+		err := ParseWithOptions(&cfg, Options{
+			Environment: map[string]string{
+				"PORT": "8080",
+				"URL":  "https://example.com",
+				"WHEN": "2025-01-02T03:04:05Z",
+			},
+		})
+		isNoErr(t, err)
+		isEqual(t, 8080, *cfg.Port)
+		isEqual(t, "https://example.com", cfg.URL.String())
+		isEqual(t, wantTime, *cfg.When)
+	})
+}

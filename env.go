@@ -733,18 +733,19 @@ func getOr(key, defaultValue string, defExists bool, envs map[string]string) (va
 }
 
 func set(field reflect.Value, sf reflect.StructField, value string, funcMap map[reflect.Type]ParserFunc) error {
-	if tm := asTextUnmarshaler(field); tm != nil {
+	if tm, pending := asTextUnmarshaler(field); tm != nil {
 		if err := tm.UnmarshalText([]byte(value)); err != nil {
 			return newParseError(sf, err)
+		}
+		if pending.IsValid() {
+			field.Set(pending)
 		}
 		return nil
 	}
 
 	typee := sf.Type
-	fieldee := field
 	if typee.Kind() == reflect.Pointer {
 		typee = typee.Elem()
-		fieldee = field.Elem()
 	}
 
 	parserFunc, ok := funcMap[typee]
@@ -754,7 +755,7 @@ func set(field reflect.Value, sf reflect.StructField, value string, funcMap map[
 			return newParseError(sf, err)
 		}
 
-		fieldee.Set(reflect.ValueOf(val))
+		setValue(field, reflect.ValueOf(val))
 		return nil
 	}
 
@@ -765,7 +766,7 @@ func set(field reflect.Value, sf reflect.StructField, value string, funcMap map[
 			return newParseError(sf, err)
 		}
 
-		fieldee.Set(reflect.ValueOf(val).Convert(typee))
+		setValue(field, reflect.ValueOf(val).Convert(typee))
 		return nil
 	}
 
@@ -873,10 +874,32 @@ func handleMap(field reflect.Value, value string, sf reflect.StructField, funcMa
 	return nil
 }
 
-func asTextUnmarshaler(field reflect.Value) encoding.TextUnmarshaler {
+func setValue(field, val reflect.Value) {
+	if field.Kind() != reflect.Pointer {
+		field.Set(val)
+		return
+	}
+	if field.IsNil() {
+		ptr := reflect.New(field.Type().Elem())
+		ptr.Elem().Set(val)
+		field.Set(ptr)
+		return
+	}
+	field.Elem().Set(val)
+}
+
+func asTextUnmarshaler(field reflect.Value) (encoding.TextUnmarshaler, reflect.Value) {
+	var pending reflect.Value
 	if field.Kind() == reflect.Pointer {
 		if field.IsNil() {
-			field.Set(reflect.New(field.Type().Elem()))
+			// Allocate into a temporary value so nil pointer fields stay nil if
+			// the type is not a TextUnmarshaler or UnmarshalText fails.
+			textUnmarshalerType := reflect.TypeOf((*encoding.TextUnmarshaler)(nil)).Elem()
+			if !reflect.PointerTo(field.Type().Elem()).Implements(textUnmarshalerType) {
+				return nil, reflect.Value{}
+			}
+			pending = reflect.New(field.Type().Elem())
+			field = pending
 		}
 	} else if field.CanAddr() {
 		field = field.Addr()
@@ -884,9 +907,9 @@ func asTextUnmarshaler(field reflect.Value) encoding.TextUnmarshaler {
 
 	tm, ok := field.Interface().(encoding.TextUnmarshaler)
 	if !ok {
-		return nil
+		return nil, reflect.Value{}
 	}
-	return tm
+	return tm, pending
 }
 
 func parseTextUnmarshalers(field reflect.Value, data []string, sf reflect.StructField) error {
