@@ -459,9 +459,7 @@ func isScalarSliceBinding(field reflect.StructField, params FieldParams, opts Op
 	if sliceType.Kind() == reflect.Pointer {
 		sliceType = sliceType.Elem()
 	}
-	elementType := sliceType.Elem()
-	_, hasParser := opts.FuncMap[elementType]
-	if !hasParser && !reflect.PointerTo(elementType).Implements(reflect.TypeOf((*encoding.TextUnmarshaler)(nil)).Elem()) {
+	if !hasScalarParser(sliceType, opts.FuncMap) && !hasScalarParser(sliceType.Elem(), opts.FuncMap) {
 		return false
 	}
 
@@ -469,6 +467,13 @@ func isScalarSliceBinding(field reflect.StructField, params FieldParams, opts Op
 	_, hasPrefix := field.Tag.Lookup(opts.PrefixTagName)
 	return explicitKey != "" || params.HasDefaultValue ||
 		params.OwnKey != "" && !hasPrefix && opts.Environment[params.Key] != ""
+}
+
+func hasScalarParser(t reflect.Type, funcMap map[reflect.Type]ParserFunc) bool {
+	if _, ok := funcMap[t]; ok {
+		return true
+	}
+	return reflect.PointerTo(t).Implements(reflect.TypeOf((*encoding.TextUnmarshaler)(nil)).Elem())
 }
 
 func isSliceOfStructs(refTypeField reflect.StructField) bool {
